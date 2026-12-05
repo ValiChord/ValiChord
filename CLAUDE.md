@@ -389,16 +389,16 @@ Use for: bug fixes, new read functions, `schedule()` additions, warrant-gate cha
 
 ### Where things actually are
 
-- 🟡 **Holochain 0.7.2 (released 2026-12-03) — on branch `chore/holochain-0.7.2`, 2026-12-05.**
+- ✅ **`main` is on Holochain 0.7.2** (PR #69 merged 2026-12-05, `7f70c7c`; released 2026-12-03).
   `hdk =0.7.2` / `hdi =0.8.2`, 0.7.2 binaries, kitsune2-bootstrap-srv **0.5.4**, `@holochain/client`
-  0.21.2. No API change touched our code. ⚠️ **Expected to be a network break again:** `hdk 0.7.2`
-  pins `hdi =0.8.2`, which moves `holochain_wasmer_guest` 0.0.103 → 0.0.104 (its
-  `wasm_import_module` fix changes the compiled integrity WASM), so the DNA hashes should change and
-  the Oracle needs a fresh install, not a hot-swap. Repacking settles it. The conductor-side reasons
+  0.21.2. No API change touched our code. ⚠️ **A network break again, observed:** `hdk 0.7.2`
+  pins `hdi =0.8.2`, which moves `holochain_wasmer_guest` 0.0.103 → 0.0.104, and all four integrity
+  WASMs in the repacked bundles differ from Oracle's. So the DNA hashes change and the Oracle needs
+  a fresh install, not a hot-swap: `docs/ORACLE_0.7.2_UPGRADE.md` (not yet run). The conductor-side reasons
   to take it: a WASM memory leak fixed, zome calls no longer read the whole chain (#6060), an idle
   conductor no longer burns a core after each DHT update (#5726) — plausibly linked to the Oracle
   freeze below, not proven. Lair keystore moves 0.7.1 → 0.9.0, another reason for a fresh install.
-- ✅ **`main` is on Holochain 0.7.1** (PR #45 merged 2026-10-17, `1b5e7c8`; 0.7.0 was merged
+- **History: `main` moved to Holochain 0.7.1** (PR #45 merged 2026-10-17, `1b5e7c8`; 0.7.0 was merged
   2026-08-03, `38ea2123`). `hdk =0.7.1` / `hdi =0.8.1`, 0.7.1 binaries, and the demo stack's own
   pins (`demo/Dockerfile.node`: 0.7.1 / kitsune2-bootstrap-srv **0.5.1**). ⚠️ **This is a network
   break, not a patch bump.** `hdk 0.7.1` pins
@@ -416,7 +416,7 @@ Use for: bug fixes, new read functions, `schedule()` additions, warrant-gate cha
   in init()" are **wrong now**, and "`verify_signature` is unavailable in integrity zomes" was
   **always** wrong. Still undecided (Ceri): who writes `ValidatorReputation` in production, and
   whether a timed-out short record may earn a badge.
-- ✅ **Oracle runs 0.7.1** — the fresh install was run on 2026-10-19 (`docs/ORACLE_0.7.1_UPGRADE.md`,
+- ✅ **Oracle runs 0.7.1** (until the 0.7.2 runbook is run) — the fresh install was run on 2026-10-19 (`docs/ORACLE_0.7.1_UPGRADE.md`,
   which records the new DNA hashes and what the run turned up). It carries #47, #55 and #57, and
   #60's coordinator since the hot-swap of 2026-10-28 (`docs/ORACLE_HOTSWAP_60.md`). On those nodes
   `get_linked_agents_for` is outside `public-read`, because `init()` does not re-run. A real round
@@ -427,10 +427,9 @@ Use for: bug fixes, new read functions, `schedule()` additions, warrant-gate cha
   ones included**. Repack with the **Repack bundles** workflow
   (`.github/workflows/repack-bundles.yml`), not by hand on Windows (no `hc` there). The UI e2e job
   builds from source and so cannot detect a stale committed bundle — only this can.
-  ✅ **Current as of 2026-10-27:** repacked after #60 (run `40602164694`, from `d90f98a`). Only the
-  attestation coordinator changed. All four integrity WASMs and every DNA manifest are
-  byte-identical to the bundles Oracle installed on 2026-10-19, so the DNA hashes are unchanged.
-  Oracle runs the same attestation coordinator since the 2026-10-28 hot-swap. Check any function
+  ✅ **Current as of 2026-12-05:** repacked for 0.7.2 (run `47560344310`, from `261d4d0`, same tree
+  as `7f70c7c`). ⚠️ These are **ahead of Oracle**, which still runs the 0.7.1 bundles of
+  2026-10-27 (run `40602164694`) until `docs/ORACLE_0.7.2_UPGRADE.md` is run. Check any function
   with `NEEDLE=<fn_name> ./check-no-test-hooks.sh` (exit 1 = present in a bundle, 0 = absent).
 - ⚠️ **Oracle changed address.** It is **`132.145.23.78`**, not `152.67.153.149`. The old instance
   was never reached: its SSH key was lost at creation, and Oracle's Compute Instance Run Command

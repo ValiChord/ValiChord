@@ -8,9 +8,9 @@ Run this skill periodically (suggested: before any upgrade, or monthly) to get a
 
 Read `valichord/Cargo.toml` and note the current `hdk` and `hdi` version constraints.
 
-Current baseline (checked 2026-10-18):
-- `hdk = "=0.7.1"`, `hdi = "=0.8.1"` (Holochain 0.7.1; merged to main 2026-10-17). Pinned exactly, so a bump is always a deliberate edit.
-- 0.7.1 is a network break: fresh install only, no in-place upgrade of an existing network.
+Current baseline (checked 2026-12-05):
+- `hdk = "=0.7.2"`, `hdi = "=0.8.2"` (Holochain 0.7.2; merged to main 2026-12-05). Pinned exactly, so a bump is always a deliberate edit.
+- 0.7.1 and 0.7.2 were both network breaks (0.7.2 via the wasmer guest bump in hdi 0.8.2): a patch release can change the DNA hash. Fresh install only.
 
 ---
 
@@ -51,11 +51,11 @@ Fetch https://github.com/holochain/holochain/releases and note:
 - Latest dev release and date
 - Any new release since the last check
 
-Releases to watch (as of 2026-10-18: latest stable is 0.7.1, released 2026-10-14; 0.8.0-dev.x pre-releases are out):
+Releases to watch (as of 2026-12-05: latest stable is 0.7.2, released 2026-12-03; 0.8.0-dev.x pre-releases are out):
 - **0.7.x patch releases** — check the changelog for network breaks before bumping the `=` pins
 - **0.8.x** — validate() API breaking change (#5010); do not upgrade without a migration plan
 
-Also check the tooling that moves separately: `@holochain/client` (currently 0.21.1), `kitsune2-bootstrap-srv` (0.5.1), Rust `holochain_client` (0.9.1). Past upgrades: 0.6.2 → 0.7.0 (2026-08-03), 0.7.0 → 0.7.1 (2026-10-17).
+Also check the tooling that moves separately: `@holochain/client` (currently 0.21.2), `kitsune2-bootstrap-srv` (0.5.4), Rust `holochain_client` (0.9.2). Past upgrades: 0.6.2 → 0.7.0 (2026-08-03), 0.7.0 → 0.7.1 (2026-10-17), 0.7.1 → 0.7.2 (2026-12-05).
 
 ---
 
