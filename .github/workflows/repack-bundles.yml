@@ -25,7 +25,7 @@ on:
 
 env:
   HOLOCHAIN_VERSION: 0.7.2
-  KITSUNE2_VERSION: 0.5.1   # must match demo/Dockerfile.node
+  KITSUNE2_VERSION: 0.5.4   # must match demo/Dockerfile.node
 
 jobs:
   repack:
