@@ -24,7 +24,7 @@ on:
       - '.github/workflows/repack-bundles.yml'
 
 env:
-  HOLOCHAIN_VERSION: 0.7.1
+  HOLOCHAIN_VERSION: 0.7.2
   KITSUNE2_VERSION: 0.5.1   # must match demo/Dockerfile.node
 
 jobs:
