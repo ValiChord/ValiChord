@@ -10,11 +10,11 @@
 # Prerequisites
 # ─────────────
 # 1. demo/bin/holochain     — OPTIONAL. Dockerfile.node downloads the pinned
-#                             version (0.7.1) if this is absent or is the wrong
+#                             version (0.7.2) if this is absent or is the wrong
 #                             version. Only supply it to save the download.
 #
 # 2. demo/bin/kitsune2-bootstrap-srv — OPTIONAL, like holochain: downloaded at
-#                             the pinned version (0.5.1) unless this is it. (The
+#                             the pinned version (0.5.4) unless this is it. (The
 #                             0.4.1 binary once committed here, Holochain 0.6.2's
 #                             kitsune2 line, was removed on 2026-10-27.)
 #

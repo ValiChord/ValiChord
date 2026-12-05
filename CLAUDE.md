@@ -159,7 +159,7 @@ cargo test --test governance silver_badge_issued_with_five_validators -- --test-
 
 Prefer `../run-sweettest.sh <suite>` for any run whose result you will report (see the `tail`/`grep -v` traps above). Counts (2026-10-27, from source): attestation 30, governance 22, researcher_repository 17, validator_workspace 13, security 12, membrane_proof 6 — plus the 19 tripwire/forgery tests.
 
-`sweettest_integration` is deliberately outside `valichord/Cargo.toml` because it depends on `holochain = "=0.7.1"` (native binary), which cannot compile to `wasm32-unknown-unknown`. Merging it into the workspace would break the WASM build.
+`sweettest_integration` is deliberately outside `valichord/Cargo.toml` because it depends on `holochain = "=0.7.2"` (native binary), which cannot compile to `wasm32-unknown-unknown`. Merging it into the workspace would break the WASM build.
 
 ### valichord_attestation: moved out
 
@@ -286,7 +286,7 @@ the separation rules above.
 
 ### Svelte UI architecture (valichord-ui/)
 
-`holochain.ts` — AppWebsocket singleton; reads auth token + signing credentials from `.env.local` (written by `dev-setup.mjs`); sets `SigningCredentials` before connecting (required since `@holochain/client 0.20.x`; the UI is on **0.21.1**, the 0.7.1 line).
+`holochain.ts` — AppWebsocket singleton; reads auth token + signing credentials from `.env.local` (written by `dev-setup.mjs`); sets `SigningCredentials` before connecting (required since `@holochain/client 0.20.x`; the UI is on **0.21.2**, the 0.7.x line).
 
 `types.ts` — TypeScript mirrors of all Rust types; `entryFromRecord` msgpack-decodes the raw entry bytes (since client 0.20.x entries are not auto-decoded — must call `decode()` from `@msgpack/msgpack`; still the case in the code on 0.21.1).
 
@@ -389,6 +389,15 @@ Use for: bug fixes, new read functions, `schedule()` additions, warrant-gate cha
 
 ### Where things actually are
 
+- 🟡 **Holochain 0.7.2 (released 2026-12-03) — on branch `chore/holochain-0.7.2`, 2026-12-05.**
+  `hdk =0.7.2` / `hdi =0.8.2`, 0.7.2 binaries, kitsune2-bootstrap-srv **0.5.4**, `@holochain/client`
+  0.21.2. No API change touched our code. ⚠️ **Expected to be a network break again:** `hdk 0.7.2`
+  pins `hdi =0.8.2`, which moves `holochain_wasmer_guest` 0.0.103 → 0.0.104 (its
+  `wasm_import_module` fix changes the compiled integrity WASM), so the DNA hashes should change and
+  the Oracle needs a fresh install, not a hot-swap. Repacking settles it. The conductor-side reasons
+  to take it: a WASM memory leak fixed, zome calls no longer read the whole chain (#6060), an idle
+  conductor no longer burns a core after each DHT update (#5726) — plausibly linked to the Oracle
+  freeze below, not proven. Lair keystore moves 0.7.1 → 0.9.0, another reason for a fresh install.
 - ✅ **`main` is on Holochain 0.7.1** (PR #45 merged 2026-10-17, `1b5e7c8`; 0.7.0 was merged
   2026-08-03, `38ea2123`). `hdk =0.7.1` / `hdi =0.8.1`, 0.7.1 binaries, and the demo stack's own
   pins (`demo/Dockerfile.node`: 0.7.1 / kitsune2-bootstrap-srv **0.5.1**). ⚠️ **This is a network
@@ -460,7 +469,7 @@ Use for: bug fixes, new read functions, `schedule()` additions, warrant-gate cha
 ### 🔴 Three live watch items
 
 **1. `#5288` — `get_agent_activity` returns an empty response when the only known peers are local.**
-**Still OPEN and NOT fixed in 0.7.1** (re-checked 2026-10-17; last comment 2026-02-24). **This one
+**Still OPEN and NOT fixed in 0.7.1 or 0.7.2** (re-checked 2026-12-05). **This one
 touches our code.** `reject_if_warranted` reads an empty response as *"no warrants"*, so the gate
 **fails OPEN** — the wrong direction. "Only local peers" describes every sweettest run, the Docker
 demo stack, and any freshly-bootstrapped network. Three call sites share the pattern:
@@ -485,6 +494,10 @@ now verified on receive), `#5949`, `#5950`, `#5946`. Still open: `#3313` (we onl
 `try_from_raw_39`, so unaffected) and `#4345`. **Tooling:** use `@holochain/client` **0.21.x**
 (0.21.1 is the 0.7.1 line) — **not 0.22**, which is a separate breaking line. The wind-tunnel
 crates.io runner still targets Holochain 0.6, so keep the git-rev pin.
+**0.7.2 shipped 2026-12-03**: conductor fixes only (scheduler #6077, capability grants revoked by
+content, cap grants read only from private entries, clone-cell genesis, `init_properties` on clone
+cells). `hdk`/`hdi` have empty changelog sections — the only guest-side change is the wasmer bump.
+Client **0.21.2**.
 
 ### 🟢 Do not investigate `holochain-0.8.0-dev.0` again
 
