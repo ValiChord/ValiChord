@@ -1468,9 +1468,20 @@ conductor paths short (`mktemp -d /tmp/hc7XXXX`).
 
 ### 44.5 Bundles repacked — every DNA hash changed
 
-**Current — 0.7.1, observed on the live Oracle conductors 2026-10-19** after the fresh install
+**Current — 0.7.2, observed on the live Oracle conductors 2026-12-19** after the fresh install
+(bundles from Repack run `47560344310`, main `987f24a`). Source and method:
+`docs/ORACLE_0.7.2_UPGRADE.md`, "Run record". All four differ from the 0.7.1 table below.
+
+| DNA | 0.7.2 hash (observed) |
+|---|---|
+| attestation | `uhC0kLX0tg4AyuHQGMp-bYLPDc9GiXRNbeDq1oPybgGoWLvMGQkP1` |
+| researcher_repository | `uhC0ks9CBO9ZqMmXi1RxPbekFdmdmYNAgRLKLZfbiY6-X2AFdqaO1` |
+| validator_workspace | `uhC0kbZP0lxoq29OLDq2XYgVG7Eoo5NO8w7GpchB9Cfb7ZhZ3_kac` |
+| governance | `uhC0kj2hDOx9QGVNy61s-ZZYDhEuXTuY3s5lxmRXqaw3SJcYRON2N` |
+
+**Historical — 0.7.1, observed on the live Oracle conductors 2026-10-19** after that fresh install
 (bundles from `376755e`: 0.7.1 plus #47, #55 and #57). Source and method: `docs/ORACLE_0.7.1_UPGRADE.md`,
-"Run record". All four differ from the 0.7.0 table below.
+"Run record". All four differ from the 0.7.0 table below. Replaced by the 2026-12-19 reinstall.
 
 | DNA | 0.7.1 hash |
 |---|---|

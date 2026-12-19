@@ -394,7 +394,7 @@ Use for: bug fixes, new read functions, `schedule()` additions, warrant-gate cha
   0.21.2. No API change touched our code. ⚠️ **A network break again, observed:** `hdk 0.7.2`
   pins `hdi =0.8.2`, which moves `holochain_wasmer_guest` 0.0.103 → 0.0.104, and all four integrity
   WASMs in the repacked bundles differ from Oracle's. So the DNA hashes change and the Oracle needs
-  a fresh install, not a hot-swap: `docs/ORACLE_0.7.2_UPGRADE.md` (not yet run). The conductor-side reasons
+  a fresh install, not a hot-swap: `docs/ORACLE_0.7.2_UPGRADE.md` (**run 2026-12-19**, verified). The conductor-side reasons
   to take it: a WASM memory leak fixed, zome calls no longer read the whole chain (#6060), an idle
   conductor no longer burns a core after each DHT update (#5726) — plausibly linked to the Oracle
   freeze below, not proven. Lair keystore moves 0.7.1 → 0.9.0, another reason for a fresh install.
@@ -416,7 +416,11 @@ Use for: bug fixes, new read functions, `schedule()` additions, warrant-gate cha
   in init()" are **wrong now**, and "`verify_signature` is unavailable in integrity zomes" was
   **always** wrong. Still undecided (Ceri): who writes `ValidatorReputation` in production, and
   whether a timed-out short record may earn a badge.
-- ✅ **Oracle runs 0.7.1** (until the 0.7.2 runbook is run) — the fresh install was run on 2026-10-19 (`docs/ORACLE_0.7.1_UPGRADE.md`,
+- ✅ **Oracle runs 0.7.2 since 2026-12-19** — fresh install by Ceri (`docs/ORACLE_0.7.2_UPGRADE.md`, with
+  the DNA hashes). Reproduced 3/3, ExactMatch. Live record: `http://132.145.23.78:3001/record?hash=uhC8kWpD6fbvAcfxojrpiocqmIXTK77JsGrSSZvAUrRwQKfOf6lQz`.
+  Every 0.7.1 record is dead, as planned. The #60 hot-swap and `public-read` caveat below is history:
+  the 0.7.2 install ran `init()` fresh, so `get_linked_agents_for` should now be in `public-read` (not checked on the server).
+- **History: Oracle ran 0.7.1** from 2026-10-19 — the fresh install was run on 2026-10-19 (`docs/ORACLE_0.7.1_UPGRADE.md`,
   which records the new DNA hashes and what the run turned up). It carries #47, #55 and #57, and
   #60's coordinator since the hot-swap of 2026-10-28 (`docs/ORACLE_HOTSWAP_60.md`). On those nodes
   `get_linked_agents_for` is outside `public-read`, because `init()` does not re-run. A real round
@@ -428,8 +432,8 @@ Use for: bug fixes, new read functions, `schedule()` additions, warrant-gate cha
   (`.github/workflows/repack-bundles.yml`), not by hand on Windows (no `hc` there). The UI e2e job
   builds from source and so cannot detect a stale committed bundle — only this can.
   ✅ **Current as of 2026-12-05:** repacked for 0.7.2 (run `47560344310`, from `261d4d0`, same tree
-  as `7f70c7c`). ⚠️ These are **ahead of Oracle**, which still runs the 0.7.1 bundles of
-  2026-10-27 (run `40602164694`) until `docs/ORACLE_0.7.2_UPGRADE.md` is run. Check any function
+  as `7f70c7c`). ⚠️ Oracle installed exactly these on 2026-12-19 (checksums matched the
+  runbook gate). Check any function
   with `NEEDLE=<fn_name> ./check-no-test-hooks.sh` (exit 1 = present in a bundle, 0 = absent).
 - ⚠️ **Oracle changed address.** It is **`132.145.23.78`**, not `152.67.153.149`. The old instance
   was never reached: its SSH key was lost at creation, and Oracle's Compute Instance Run Command
@@ -446,7 +450,9 @@ Use for: bug fixes, new read functions, `schedule()` additions, warrant-gate cha
 - 🔴 **Oracle froze from about 2026-10-21 to 2026-10-28, and nothing noticed.** Memory climbed
   until the server stopped answering, while the console still showed it *Running*. A console reboot
   fixed it, but at that rate it freezes again within a few days of each restart until the memory
-  is dealt with (`PROJECT_STATUS.md`, "What is left", item 5). Check
+  is dealt with (`PROJECT_STATUS.md`, "What is left", item 5). ⚠️ **Contradicted 2026-12-19:**
+  the containers then had 7 weeks' uptime at 1160 MB used of 5642 MB, so it was no steady leak and
+  the cause is unknown. 0.7.2 (installed that day) fixes several conductor memory/CPU issues. Check
   `http://132.145.23.78:3001/health` before believing the demo is up.
   ⚠️ **More memory is not a free fix:** Ceri's Oracle free allowance is **1 OCPU / 6 GB**, and this
   instance already uses all of it. Several Claude sessions have wrongly said 4 OCPU / 24 GB, so do
