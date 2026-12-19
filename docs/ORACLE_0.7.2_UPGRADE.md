@@ -1,6 +1,8 @@
 # Oracle upgrade to Holochain 0.7.2 — runbook
 
-⏳ **Not yet run.** Written 2026-12-05, after PR #69 (Holochain 0.7.2) merged.
+✅ **RUN 2026-12-19 by Ceri, from his Windows PC over SSH, step by step with Claude.** Result and
+findings: see [**Run record**](#run-record) at the end. Written 2026-12-05, after PR #69 (Holochain
+0.7.2) merged.
 
 The steps are the same as [`ORACLE_0.7.1_UPGRADE.md`](ORACLE_0.7.1_UPGRADE.md), which worked first
 time on 2026-10-19. Read its run record before starting: the Windows key-file fix, Python 3.9 on the
@@ -57,4 +59,39 @@ Then run a real round end to end, and:
 
 ## Run record
 
-*(empty until run)*
+**2026-12-19. Outcome: done, and verified.** Server at `987f24a`; pins 0.7.2 / 0.5.4; all three
+sha256 values matched the gate exactly. `down -v` removed 5 containers, 4 volumes and the network,
+none left over. The `--no-cache` build passed the version guard and all four nodes reached
+`node API →`. A real round then ran end to end: **Reproduced 3/3, ExactMatch**, read back from
+outside the server with HTTP 200.
+
+**Live record:** `http://132.145.23.78:3001/record?hash=uhC8kWpD6fbvAcfxojrpiocqmIXTK77JsGrSSZvAUrRwQKfOf6lQz`
+
+**DNA hashes, observed on the running conductors.** All four differ from the 0.7.1 table, so the
+network break predicted from the rebuilt integrity WASMs is observed. The researcher and validator-1
+conductors report the same attestation and governance hashes, so they are on one network.
+
+| DNA | 0.7.2 hash (observed) |
+|---|---|
+| attestation | `uhC0kLX0tg4AyuHQGMp-bYLPDc9GiXRNbeDq1oPybgGoWLvMGQkP1` |
+| researcher_repository | `uhC0ks9CBO9ZqMmXi1RxPbekFdmdmYNAgRLKLZfbiY6-X2AFdqaO1` |
+| validator_workspace | `uhC0kbZP0lxoq29OLDq2XYgVG7Eoo5NO8w7GpchB9Cfb7ZhZ3_kac` |
+| governance | `uhC0kj2hDOx9QGVNy61s-ZZYDhEuXTuY3s5lxmRXqaw3SJcYRON2N` |
+
+Read with a one-line Node script piped into `docker exec -i <container> node --input-type=module`
+(`AdminWebsocket` on port 4444 → `listApps` → `encodeHashToBase64(cell_id[0])` per role), run in
+`demo-researcher-1` and `demo-validator-1-1`.
+
+**What the run turned up:**
+
+1. **Memory did not climb.** Before `down -v` the 0.7.1 containers had been up **7 weeks** (since
+   the 2026-10-28 reboot) and the host showed **1160 MB used of 5642 MB, 4482 MB available**. So the
+   October freeze was not a steady leak at that rate, and its cause is still unknown. The 0.7.2
+   memory fixes are a bonus, not a proven cure.
+2. **The step-5 wait loop hung.** It re-read each container's whole log with `docker compose logs`
+   every 10 s; on 1 OCPU this stalled for over an hour after the nodes were up. Check readiness
+   with `logs --tail=400` instead (as was done by hand).
+3. **Entering the API key:** `read -s` keeps the key off the screen, but must be pasted **alone**:
+   pasting it together with the next command fed that command into the key (401
+   `invalid x-api-key`, no harm). One line, then the key, then the next command.
+4. Build plus first start took well over the ~4 minutes of October's node start alone; allow 30.
