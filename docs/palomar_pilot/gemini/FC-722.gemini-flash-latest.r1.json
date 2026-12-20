@@ -1,0 +1,24 @@
+{
+  "step": "statement_alignment",
+  "outcome": "neutral",
+  "summary": "The Lean statement accurately expresses the existence of a composite number satisfying the pseudo-Selfridge conditions, matching the informal account of a counterexample to the primality test variant.",
+  "findings": [],
+  "scores": {
+    "statement_alignment": 5
+  },
+  "trust_level": null,
+  "sources_checked": [
+    "challenge_source",
+    "formalization_metadata"
+  ],
+  "declarations_checked": [
+    "selfridge_conjecture.variants.exist_pseudo_counterexample"
+  ],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: selfridge_conjecture.variants.exist_pseudo_counterexample and IsPseudoSelfridge",
+      "message": "The docstring describes a variant primality test (odd p, p ≡ ± 1 mod 5, 2^(p-1) ≡ 1 mod p, F_{p-1} ≡ 0 mod p => p is prime) and notes that this test does not work. The Lean theorem states ∃ n : ℕ, IsPseudoSelfridge n ∧ ¬ n.Prime, where IsPseudoSelfridge precisely captures the four conditions. Alignment is exact."
+    }
+  ]
+}

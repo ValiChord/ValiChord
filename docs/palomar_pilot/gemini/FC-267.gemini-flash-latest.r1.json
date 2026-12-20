@@ -1,0 +1,27 @@
+{
+  "step": "statement_alignment",
+  "outcome": "failure",
+  "summary": "The formal statement of `isRegularPrime_iff_Bernoulli` is mathematically false because the index range includes odd indices k ≥ 3, for which the Bernoulli numbers vanish.",
+  "findings": [
+    {
+      "message": "Kummer's criterion for regular primes states that an odd prime p is regular if and only if p does not divide the numerator of any of the even Bernoulli numbers B_2, B_4, ..., B_{p-3}. However, `isRegularPrime_iff_Bernoulli` quantifies over all integers `k ∈ Finset.Icc 2 (p - 3)`. For odd k ≥ 3 (such as k = 3 when p ≥ 7), `bernoulli' k = 0`, so `(bernoulli' k).num = 0`. Because every prime divides 0, `¬ (p : ℤ) ∣ (bernoulli' k).num` evaluates to `False` for any prime p ≥ 7. As a result, the right-hand side is false for all primes p ≥ 7, contradicting the fact that 7, 11, 13, and many larger primes are regular. The statement must restrict k to even integers (or index over 2 * k)."
+    }
+  ],
+  "scores": {
+    "statement_alignment": 1
+  },
+  "trust_level": null,
+  "sources_checked": [
+    "challenge_source"
+  ],
+  "declarations_checked": [
+    "isRegularPrime_iff_Bernoulli"
+  ],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: RegularPrimes.isRegularPrime_iff_Bernoulli",
+      "message": "For p = 7, Finset.Icc 2 (p - 3) is Finset.Icc 2 4 = {2, 3, 4}. For k = 3, bernoulli' 3 = 0, so (bernoulli' 3).num = 0. Then (7 : ℤ) ∣ 0 is true, which makes ¬ (7 : ℤ) ∣ (bernoulli' 3).num false. Thus the RHS is false for p = 7, but 7 is a regular prime."
+    }
+  ]
+}

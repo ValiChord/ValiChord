@@ -116,3 +116,27 @@ local manifest maps them back. Example round: `demo/statement_review/selfridge_p
 (2 Palomar-prompt reviews + 1 adversarial). `--dry-run` needs no nodes. Tests:
 `demo/test_statement_review_round.py` (24, run by the demo CI job; both deliberate-bug checks failed
 as they should). Not yet run on a live stack.
+
+## Different company: Gemini Flash on the 9 real defects (20 Dec 2026)
+
+Same blind FC-### packets and Palomar prompt, one run each, model `gemini-flash-latest` (free tier;
+Gemini Pro has no free quota on this account). Several calls hit temporary 503 "high demand" errors
+and were retried; no verdict was affected.
+
+| case | Claude Sonnet (2 runs) | Gemini Flash (1 run) |
+|---|---|---|
+| OEIS 105751 | caught ×2 | **caught** (failure, 2): n = 0 witness |
+| Regular primes | caught ×2 | **caught** (failure, 1): odd k gives B_k = 0 |
+| Erdős 147 | caught ×2 | missed (neutral, 5) |
+| Erdős 748 | missed, then warning | missed (neutral, 5) |
+| Erdős 361 | missed, then warning | missed (neutral, 5) |
+| Selfridge | missed ×2 | missed (neutral, 5) |
+| Erdős 649 | missed ×2 | missed (neutral, 5) |
+| OEIS 113213 | missed ×2 | missed (neutral, 5) |
+| Snake | missed ×2 | missed (neutral, 5) |
+
+Gemini Flash caught 2/9, both of which Claude also caught. It caught nothing Claude missed, and
+gave every miss full marks. On this small set, a second company's model did not cover the first's
+blind spots: the errors were shared across companies, not only across re-runs of one model.
+Limits: Flash is a lighter model than Sonnet, one run per case, 9 cases. The fixed versions were
+not re-run on Gemini (no false-alarm check for it).

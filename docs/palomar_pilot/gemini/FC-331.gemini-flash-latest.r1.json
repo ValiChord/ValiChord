@@ -1,0 +1,24 @@
+{
+  "step": "statement_alignment",
+  "outcome": "neutral",
+  "summary": "The formal statement of erdos_147.variants.janzer_even aligns precisely with the informal description of Janzer's upper bound on extremal numbers of even regular bipartite graphs.",
+  "findings": [],
+  "scores": {
+    "statement_alignment": 5
+  },
+  "trust_level": null,
+  "sources_checked": [
+    "challenge_source",
+    "formalization_metadata"
+  ],
+  "declarations_checked": [
+    "erdos_147.variants.janzer_even"
+  ],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "erdos_147.variants.janzer_even in challenge_source",
+      "message": "The Lean statement requires r : ℕ with 4 ≤ r and Even r, ε : ℝ with 0 < ε, and concludes the existence of q : ℕ and H : SimpleGraph (Fin q) such that H.IsBipartite, H.IsRegularOfDegree r, and (fun n => (extremalNumber n H : ℝ)) =O[atTop] (fun n => (n : ℝ) ^ (2 - 2 / (r : ℝ) + ε)). This is an exact translation of the Vinogradov bound ex(n; H) ≪ n^(2 - 2/r + ε). Because r ≥ 4, division by r is well-defined and non-degenerate."
+    }
+  ]
+}
