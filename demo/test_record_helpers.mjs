@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   numericMatch, parseCommittedInterval, buildNumericConvergence, executionAgreementNote,
+  validatorModelMetric, summariseValidators,
 } from './node-lib.mjs';
 
 test('numericMatch ports Python match_value: coercion + inclusive bounds', () => {
@@ -68,4 +69,39 @@ test('executionAgreementNote still disclaims numeric agreement in every case', (
     assert.match(executionAgreementNote('Divergent', c), /NOT a claim that their numbers/i);
     assert.match(executionAgreementNote('Divergent', c), /Divergent/);
   }
+});
+
+test('validatorModelMetric builds a label row; empty model gives null', () => {
+  assert.deepEqual(validatorModelMetric('z-ai/glm-5.3:free'), {
+    metric_name: 'validator_model', produced_value: 'z-ai/glm-5.3:free',
+    expected_value: '', within_tolerance: true,
+  });
+  assert.equal(validatorModelMetric(''), null);
+  assert.equal(validatorModelMetric(null), null);
+  assert.equal(validatorModelMetric('x'.repeat(500)).produced_value.length, 120);
+});
+
+test('summariseValidators reads outcome, confidence and model label', () => {
+  const atts = [
+    { outcome: { type: 'Reproduced' }, confidence: 'High',
+      outcome_summary: { key_metrics: [{ metric_name: 'slope', produced_value: '2.4' },
+                                       { metric_name: 'validator_model', produced_value: 'gemini-flash-latest' }] } },
+    { outcome: { type: 'FailedToReproduce', content: { details: 'd' } }, confidence: 'Medium',
+      outcome_summary: { key_metrics: [] } },
+  ];
+  assert.deepEqual(summariseValidators(atts), [
+    { outcome: 'Reproduced', confidence: 'High', model: 'gemini-flash-latest' },
+    { outcome: 'FailedToReproduce', confidence: 'Medium', model: null },
+  ]);
+  assert.deepEqual(summariseValidators(null), []);
+});
+
+test('the model label never enters numeric convergence', () => {
+  const researcher = [{ metric_name: 'slope', expected_value: '[2.0, 3.0] (x)' }];
+  const atts = [{ outcome_summary: { key_metrics: [
+    { metric_name: 'slope', produced_value: '2.5' },
+    { metric_name: 'validator_model', produced_value: 'some-model' }] } }];
+  const rows = buildNumericConvergence(researcher, atts);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].metric, 'slope');
 });

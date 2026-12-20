@@ -251,3 +251,39 @@ export function buildNumericConvergence(researcherMetrics, attestationEntries) {
   });
   return rows;
 }
+
+// ── Validator labels (multi-model panel demo) ───────────────────────────────
+// A validator may say which AI model formed its verdict. The label rides in the
+// attestation's own key_metrics as one extra row named VALIDATOR_MODEL_METRIC,
+// so no entry type or integrity rule changes. It is ASSERTED by the validator,
+// not checked by anything: a label, not a measurement. buildNumericConvergence
+// ignores it because the researcher commits no interval under that name.
+export const VALIDATOR_MODEL_METRIC = 'validator_model';
+
+export function validatorModelMetric(model) {
+  const label = String(model ?? '').trim().slice(0, 120);
+  if (!label) return null;
+  return {
+    metric_name:      VALIDATOR_MODEL_METRIC,
+    produced_value:   label,
+    expected_value:   '',
+    within_tolerance: true,
+  };
+}
+
+// One row per revealed attestation: outcome, confidence, and the model label if
+// the validator gave one. Order follows the attestation list, not the validator
+// numbering used when the round was run.
+export function summariseValidators(attestationEntries) {
+  return (attestationEntries || []).map((att) => {
+    const km = att?.outcome_summary?.key_metrics ?? [];
+    const label = km.find((m) => m?.metric_name === VALIDATOR_MODEL_METRIC);
+    const out = att?.outcome;
+    const outcome = typeof out === 'string' ? out : (out?.type ?? null);
+    return {
+      outcome,
+      confidence: att?.confidence ?? null,
+      model: label ? String(label.produced_value) : null,
+    };
+  });
+}
