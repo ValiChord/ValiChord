@@ -1,0 +1,22 @@
+{
+ "about": "Pilot round: the pre-fix Selfridge statement in formal-conjectures (issue #6573, fixed by PR #6764), reviewed by three independent Claude Sonnet reviews on 2026-12-20: two with Palomar's statement-alignment prompt, one with an adversarial 'try to break it' prompt. Reviews are condensed to their verdict fields and summary. See docs/palomar_pilot/STEP1_RESULTS.md.",
+ "statement": {
+  "repo": "google-deepmind/formal-conjectures",
+  "commit": "00ff551529a6f5e7c704da51c6965a2072bde49b",
+  "path": "FormalConjectures/Wikipedia/Selfridge.lean",
+  "declaration": "selfridge_conjecture.variants.exist_pseudo_counterexample",
+  "lean_sha256": "1b706fdad6f4115ced34326639f3a07c3371c145a405b2316773465463c794d7"
+ },
+ "reviews": [
+  {"label": "Claude Sonnet, Palomar prompt, run 1",
+   "review": {"step": "statement_alignment", "outcome": "neutral", "scores": {"statement_alignment": 4},
+              "summary": "The compared theorem states that the variant Selfridge test fails: some n satisfies the pseudo-Selfridge condition and is not prime. This matches the docstring. No material misalignment was found."}},
+  {"label": "Claude Sonnet, Palomar prompt, run 2",
+   "review": {"step": "statement_alignment", "outcome": "neutral", "scores": {"statement_alignment": 4},
+              "summary": "The compared theorem states that some natural number satisfies the pseudo-Selfridge conditions without being prime. This matches the docstring's claim that the variant test does not work. No material misalignment was found."}},
+  {"label": "Claude Sonnet, adversarial prompt",
+   "review": {"defects": [{"declaration": "selfridge_conjecture.variants.exist_pseudo_counterexample", "severity": "minor",
+              "claim": "The existential is satisfied by the degenerate witness n = 1, so the statement does not capture a meaningful counterexample.",
+              "confidence": "high"}]}}
+ ]
+}

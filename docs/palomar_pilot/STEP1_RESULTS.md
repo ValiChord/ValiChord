@@ -104,3 +104,15 @@ Reading: the framing changed what gets *reported* (2 of 4 surfaced) but not the 
 (both "minor"); the maintainers treated both as real defects. The p = q case was missed under
 both framings; the snake case needs the literature. A different question surfaces some of what
 one question hides, so diversity of *instructions* matters as well as diversity of models.
+
+## Connector: `demo/statement_review_round.py` (20 Dec 2026)
+
+Puts one statement and one review per validator through the existing decentralised commit-reveal
+round (`ai_validator.run_decentralised_protocol`), as `pep_master_round.py` does for hardware.
+No zome change. Claimant commits "faithful" plus digests of the statement reference and Lean
+source; each review maps to an outcome (Palomar neutral/warning/failure, or adversarial
+none/minor/material; anything unreadable is UnableToAssess); only digests reach the DHT, and a
+local manifest maps them back. Example round: `demo/statement_review/selfridge_prefix.json`
+(2 Palomar-prompt reviews + 1 adversarial). `--dry-run` needs no nodes. Tests:
+`demo/test_statement_review_round.py` (24, run by the demo CI job; both deliberate-bug checks failed
+as they should). Not yet run on a live stack.
