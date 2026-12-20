@@ -140,3 +140,28 @@ gave every miss full marks. On this small set, a second company's model did not 
 blind spots: the errors were shared across companies, not only across re-runs of one model.
 Limits: Flash is a lighter model than Sonnet, one run per case, 9 cases. The fixed versions were
 not re-run on Gemini (no false-alarm check for it).
+
+## Three more companies via OpenRouter free models (20 Dec 2026)
+
+Same blind packets and prompt, one run each. Free `:free` variants on OpenRouter.
+
+| case | Claude Sonnet | Gemini Flash | GLM-5.3 (Z.ai) | INTELLECT-4 (DeepSeek-based) |
+|---|---|---|---|---|
+| OEIS 105751 | caught ×2 | caught | **caught** | **caught** |
+| Regular primes | caught ×2 | caught | **caught** | **caught** |
+| Erdős 147 | caught ×2 | missed | **caught** | no answer |
+| Erdős 748 | missed, then warning | missed | missed (4) | no answer |
+| Erdős 361 | missed, then warning | missed | missed (4) | no answer |
+| Selfridge | missed ×2 | missed | missed (4) | no answer |
+| Erdős 649 | missed ×2 | missed | missed (4) | no answer |
+| OEIS 113213 | missed ×2 | missed | missed (4) | no answer |
+| Snake | missed ×2 | missed | missed (4) | no answer |
+
+- GLM-5.3 caught exactly the three cases Claude caught on every run, and missed the other six.
+- INTELLECT-4 answered only 2 of 9 (the rest were rate-limited upstream all day); both were the easy cases.
+- NVIDIA Nemotron 3 Ultra could not be tested: NVIDIA reported the model "DEGRADED" for every call.
+
+**Across four model families from four companies, no model caught any of the six cases Claude
+missed on its first run.** The errors are shared, not idiosyncratic. Only re-running Claude (2 flips)
+and changing the instructions (2 surfaced, rated minor) recovered any of them. Limits: one run per
+non-Claude model, free-tier models, 9 cases.

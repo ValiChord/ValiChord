@@ -1,0 +1,45 @@
+{
+  "step": "statement_alignment",
+  "outcome": "neutral",
+  "summary": "The single compared theorem, `conjecture`, states exactly the informal claim that the OEIS A113213 sequence a(n) is O(n^3): the big-O encoding at infinity over ℕ is standard, the sequence `a` is defined and documented inside the audited Challenge itself, and no material discrepancy in definitions, quantifiers, hypotheses, coercions, degenerate cases, or scope was found.",
+  "findings": [],
+  "scores": {"statement_alignment": 4},
+  "trust_level": null,
+  "sources_checked": ["challenge_source", "formalization_metadata", "project_readme", "comparator_config"],
+  "declarations_checked": ["conjecture"],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: docstring 'Conjecture: a(n) = O(n^3).' attached to theorem conjecture : (fun n : ℕ => (a n : ℝ)) =O[Filter.atTop] (fun n : ℕ => (n ^ 3 : ℝ))",
+      "message": "Exact-agreement check: =O[Filter.atTop] is IsBigO at Filter.atTop, i.e. ∃ C ≥ 0 with (a n : ℝ) ≤ C * (n ^ 3 : ℝ) for all sufficiently large n. Both coerced functions are nonnegative, so the norms are trivial, and the ℕ → ℝ casts give the standard reading of the informal O(n^3) over the natural index. Prose and Lean agree on the claim, the quantifier shape, and the scope; neither side hides a hypothesis."
+    },
+    {
+      "evidence": "challenge_source: def a with let s := (List.range (2^n + 1)).filter (fun m => (2^n - m).Prime ∧ (2^n + m).Prime); s.headD 0, its docstring, and theorems a_1 through a_5",
+      "message": "def a matches its docstring: it scans m = 0, …, 2^n in increasing order, keeps m with both 2^n - m and 2^n + m prime, and returns the first, i.e. the least admissible m, which is the documented 'smallest number m'. Independent recomputation reproduces the stated test values a 1 = 0, a 2 = 1, a 3 = 3, a 4 = 3, a 5 = 9, so the compared conjecture concerns the intended OEIS A113213 sequence."
+    },
+    {
+      "evidence": "challenge_source: s.headD 0 in def a; docstring of a; the Filter.atTop eventual quantifier in conjecture",
+      "message": "Degenerate defaulted extraction: headD 0 fires only when no admissible m exists. This provably happens at n = 0 (m = 0 gives 1 and 1, m = 1 gives 0 and 2; 1 and 0 are not prime), giving a 0 = 0, and that instance is excluded from the compared claim by the atTop eventual filter. For n ≥ 1, emptiness is equivalent to 2^(n+1) having no representation as a sum of two primes p = 2^n - m, q = 2^n + m, an open condition in general; whenever it fires there, a n = 0 only lowers the left-hand side, so the big-O statement is never stronger than the advertised conjecture and cannot become vacuous — discharging it still requires the open Goldbach-type content. Effective-domain rule applied: harmless edge case, no finding."
+    },
+    {
+      "evidence": "challenge_source: filter condition (2^n - m).Prime with m ∈ List.range (2^n + 1); docstring remark 'any larger m would make 2^n - m = 0 which is not prime'",
+      "message": "Truncated subtraction is unreachable inside the search range: m ≤ 2^n, so 2^n - m never truncates (it is exactly 0 at m = 2^n, which the primality test removes). The docstring remark concerns only m > 2^n, where ℕ truncation yields 0, not prime, which is the standard justification for the search bound. Excluded failure mode."
+    },
+    {
+      "evidence": "formalization_metadata: project.description 'See the docstrings in challenge_source.' and the alignment.statement entry mapping declaration conjecture to its docstring; project_readme input states no separate README exists",
+      "message": "The registry abstract is a pure pointer and the metadata discloses that the docstrings are the informal account with no separate README. The pointer was resolved: the Challenge module doc names the OEIS A113213 subject, the conjecture docstring states the compared claim, and the alignment entry points conjecture at exactly that docstring. The abstract is neither false, misleading, nor unrelated, and it points to the selection's single principal result, so no abstract finding arises."
+    },
+    {
+      "evidence": "comparator_config: theorem_names lists only conjecture; definition_names is empty; challenge_source defines a inside the Challenge module",
+      "message": "The selection is exactly one theorem and no definitions. Since a carries its full definition body inside the audited Challenge, nothing behind the compared theorem is left unspecified for the Solution to supply; the statement a reader must audit is self-contained, and the empty definition_names list leaves no hole."
+    },
+    {
+      "evidence": "challenge_source: theorem conjecture … := by sorry with attribute category research open",
+      "message": "The sorry is a deliberate hole in the Challenge, which is allowed; whether a Solution discharges it without sorryAx belongs to Comparator and the mechanical report, not to this check. The statement admits no cheap discharge: it entails that for every large n either 2^(n+1) is a sum of two primes with minimal symmetric offset at most C·n^3, or Goldbach fails for 2^(n+1); both alternatives are open, so the statement is neither vacuous nor trivially weaker than the presented conjecture."
+    },
+    {
+      "evidence": "step inputs for statement_alignment: no previous_findings content was supplied",
+      "message": "No previous findings were available to this step, so no concern was repeated; the audit was performed independently."
+    }
+  ]
+}

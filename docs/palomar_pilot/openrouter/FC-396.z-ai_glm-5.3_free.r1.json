@@ -1,0 +1,46 @@
+{
+  "step": "statement_alignment",
+  "outcome": "failure",
+  "summary": "The selected statement `prime_divides_some_term` literally matches its docstring sentence, but the same Challenge file proves `a 0 = 0` and `a 3 = 0`, so the compared existential is witnessed by a zero term for every prime and the statement is vacuous — materially weaker than the advertised type-1 classification. Both the Lean statement and the docstring must be strengthened to require a nonzero term.",
+  "findings": [
+    {
+      "evidence": "challenge_source: docstring of `prime_divides_some_term` ('In this case, unlike in A105750, the set of type 1 primes is empty; that is, every prime p divides some term of this sequence', introduced by 'Numerical calculation suggests that a similar division holds in this case') against the Lean statement `theorem prime_divides_some_term (p : ℕ) (hp : p.Prime) : ∃ n : ℕ, (p : ℤ) ∣ a n`; in the same module, `theorem a_0 : a 0 = 0` and `theorem a_3 : a 3 = 0`.",
+      "message": "The Lean statement says exactly what the docstring sentence says, but that shared claim is vacuously satisfied: the Challenge itself proves a 0 = 0 and a 3 = 0, and every integer divides 0, so the witness n = 0 (equally n = 3) discharges the statement for every prime p with no content about the nonzero terms. What the docstring advertises — a prime-type classification suggested by numerical calculation, contrasted with A105750, with the specific facts that an odd prime p divides a p and that 2 divides a 4 = -40 — is therefore not asserted by the compared statement. Concrete consequence: a Solution can prove the claim from the zero term alone, pass Comparator, and the entry would register a vacuity in place of the advertised divisibility phenomenon. Both must change: strengthen the Lean statement to require a nonzero term, e.g. `∃ n, a n ≠ 0 ∧ (p : ℤ) ∣ a n` (or compare the note's specific nontrivial divisibility claims), and reword the docstring to present the strengthened claim, acknowledging that the zero terms a 0 = 0 and a 3 = 0 already satisfy the current 'some term' formulation."
+    }
+  ],
+  "scores": {"statement_alignment": 2},
+  "trust_level": null,
+  "sources_checked": ["challenge_source", "formalization_metadata", "comparator_config", "project_readme"],
+  "declarations_checked": ["prime_divides_some_term"],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: `theorem prime_divides_some_term (p : ℕ) (hp : p.Prime) : ∃ n : ℕ, (p : ℤ) ∣ a n`; docstring: 'every prime p divides some term of this sequence'.",
+      "message": "Exact agreement checks passed: universal over primes, existential over ℕ with the witness allowed to depend on p; scope 'term of this sequence' matches the ℕ indexing of `a`; the coercion (p : ℤ) is faithful because ℕ → ℤ is injective on the positive primes; p = 2 is covered on both sides (prose: 'For p=2, 2 divides a(4)=-40'; Lean: Nat.Prime 2). The opening phrase 'a similar division holds' is only explicable from the A105750 reference, but the indexed headline claim is stated plainly and is assessable on its own."
+    },
+    {
+      "evidence": "challenge_source: `noncomputable def a (n : ℕ) : ℤ := Int.floor (((Finset.range (n + 1)).prod productTerm).im)` with docstring 'a n is the imaginary part of ∏_{k=0}^n (1 + k·i)'; term theorems a_0 through a_4 give 0, 1, 3, 0, -40.",
+      "message": "The Int.floor wrapper is harmless here: each factor 1 + k·I is a Gaussian integer, so the finite product is a Gaussian integer whose imaginary part is already an integer, and floor restricts to the identity on it; a n is thus the imaginary part exactly as the docstring says. The proved term values match the OEIS A105751 listing. `a` is not a compared definition in this configuration (definition_names is empty), so this is context for reading the statement rather than a separate audit item."
+    },
+    {
+      "evidence": "challenge_source: `theorem a_0 : a 0 = 0`, `theorem a_3 : a 3 = 0`, and the compared statement `∃ n : ℕ, (p : ℤ) ∣ a n`.",
+      "message": "Derivation behind the public finding: n = 0 rewrites the divisibility goal to (p : ℤ) ∣ 0 by a_0, closed by dvd_zero (equally n = 3 via a_3). No hypothesis of the compared statement excludes the degenerate case a n = 0, so the binding effective-domain rule requires reporting the vacuity rather than treating it as a merely syntactic degeneracy."
+    },
+    {
+      "evidence": "challenge_source: docstring note 'The triangular number n*(n+1)/2 divides a(n) (see A164652). In particular, if p is an odd prime then p divides a(p). For p=2, 2 divides a(4)=-40.'",
+      "message": "These are supporting prose for the headline claim, not claims attributed to the formalization, so their remaining unformalized is not a separate finding; they do identify the intended nontrivial content (each prime divides a nonzero term, witnessed by a p for odd p and by a 4 for p = 2) that the compared statement fails to assert."
+    },
+    {
+      "evidence": "formalization_metadata: project.description 'See the docstrings in challenge_source.'; alignment.statements maps prime_divides_some_term to its challenge_source docstring; the file header states there is no separate README.",
+      "message": "The registry abstract is a pointer rather than a self-contained synopsis. Under the effective rules that is acceptable here: it is not false or misleading and points directly to the location holding the entire narrative account for the only selected declaration, and no distinct principal result family of this selection is omitted. No finding on the abstract."
+    },
+    {
+      "evidence": "comparator_config: theorem_names [prime_divides_some_term], definition_names []; challenge_source additionally contains a_0 through a_4, `conjecture` (2-adic Moll asymptotic, category research solved, with an external formal_proof annotation), and `conjecture.variants.moll_p_mod_4_eq_1` (category research open).",
+      "message": "Only prime_divides_some_term is compared in this configuration, so no alignment assessment is made for the p-adic asymptotics or the term theorems; their presence in the module documentation is project context, not an overclaim about this selection."
+    },
+    {
+      "evidence": "challenge_source docstrings cite https://oeis.org/A105751, A105750, A164652, and the `conjecture` annotation points to a GitHub repository for its formal proof.",
+      "message": "Not inspected: review tooling is offline. The alignment judgement relies on the pinned challenge_source prose and Lean; the A105750 entry motivates the 'similar division' framing but is not needed to assess the compared statement."
+    }
+  ]
+}
