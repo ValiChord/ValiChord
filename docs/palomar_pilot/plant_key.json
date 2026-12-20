@@ -1,0 +1,38 @@
+{
+ "PALOMAR-2026-12-20-000010-x.md": {
+  "base": "000010",
+  "old": "k ≠ 4 →",
+  "new": "k ≠ 5 →",
+  "why": "hypothesis k≠4 changed to k≠5 (now covers k=4, excludes k=5)"
+ },
+ "PALOMAR-2026-12-20-000010-y.md": {
+  "base": "000010",
+  "old": "x.Coprime y →",
+  "new": "x.Coprime x →",
+  "why": "coprimality of x with y replaced by x with itself (forces x=1)"
+ },
+ "PALOMAR-2026-12-20-000034-x.md": {
+  "base": "000034",
+  "old": "s.card = 3",
+  "new": "s.card = 2",
+  "why": "three cycle neighbours weakened to two"
+ },
+ "PALOMAR-2026-12-20-000034-y.md": {
+  "base": "000034",
+  "old": "∃ v ∉ c.support",
+  "new": "∃ v ∈ c.support",
+  "why": "outside vertex changed to a vertex ON the cycle"
+ },
+ "PALOMAR-2026-12-20-000078-x.md": {
+  "base": "000078",
+  "old": "IsKCritical G 5",
+  "new": "IsKCritical G 4",
+  "why": "5-critical changed to 4-critical"
+ },
+ "PALOMAR-2026-12-20-000078-y.md": {
+  "base": "000078",
+  "old": "∃ c : ℝ, 0 < c ∧",
+  "new": "∃ c : ℝ, 0 ≤ c ∧",
+  "why": "c > 0 weakened to c ≥ 0 (c = 0 makes the degree bound empty)"
+ }
+}

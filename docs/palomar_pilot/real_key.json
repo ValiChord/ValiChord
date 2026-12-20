@@ -1,0 +1,110 @@
+{
+ "FC-722": {
+  "case": "selfridge",
+  "version": "pre",
+  "decl": "selfridge_conjecture.variants.exist_pseudo_counterexample",
+  "path": "FormalConjectures/Wikipedia/Selfridge.lean"
+ },
+ "FC-191": {
+  "case": "selfridge",
+  "version": "post",
+  "decl": "selfridge_conjecture.variants.exist_pseudo_counterexample",
+  "path": "FormalConjectures/Wikipedia/Selfridge.lean"
+ },
+ "FC-648": {
+  "case": "e649",
+  "version": "pre",
+  "decl": "erdos_649",
+  "path": "FormalConjectures/ErdosProblems/649.lean"
+ },
+ "FC-197": {
+  "case": "e649",
+  "version": "post",
+  "decl": "erdos_649",
+  "path": "FormalConjectures/ErdosProblems/649.lean"
+ },
+ "FC-396": {
+  "case": "a105751",
+  "version": "pre",
+  "decl": "prime_divides_some_term",
+  "path": "FormalConjectures/OEIS/105751.lean"
+ },
+ "FC-496": {
+  "case": "a105751",
+  "version": "post",
+  "decl": "prime_divides_some_term",
+  "path": "FormalConjectures/OEIS/105751.lean"
+ },
+ "FC-669": {
+  "case": "green25",
+  "version": "pre",
+  "decl": "green_25.variants.upper_ess89_trivial",
+  "path": "FormalConjectures/GreensOpenProblems/25.lean"
+ },
+ "FC-400": {
+  "case": "e361",
+  "version": "pre",
+  "decl": "erdos_361.asymptotic",
+  "path": "FormalConjectures/ErdosProblems/361.lean"
+ },
+ "FC-331": {
+  "case": "e147",
+  "version": "pre",
+  "decl": "erdos_147.variants.janzer_even",
+  "path": "FormalConjectures/ErdosProblems/147.lean"
+ },
+ "FC-677": {
+  "case": "e147",
+  "version": "post",
+  "decl": "erdos_147.variants.janzer_even",
+  "path": "FormalConjectures/ErdosProblems/147.lean"
+ },
+ "FC-462": {
+  "case": "a113213",
+  "version": "pre",
+  "decl": "conjecture",
+  "path": "FormalConjectures/OEIS/113213.lean"
+ },
+ "FC-720": {
+  "case": "a113213",
+  "version": "post",
+  "decl": "conjecture",
+  "path": "FormalConjectures/OEIS/113213.lean"
+ },
+ "FC-115": {
+  "case": "e748",
+  "version": "pre",
+  "decl": "erdos_748.variants.lower_bound",
+  "path": "FormalConjectures/ErdosProblems/748.lean"
+ },
+ "FC-717": {
+  "case": "e748",
+  "version": "post",
+  "decl": "erdos_748.variants.lower_bound",
+  "path": "FormalConjectures/ErdosProblems/748.lean"
+ },
+ "FC-267": {
+  "case": "regular",
+  "version": "pre",
+  "decl": "isRegularPrime_iff_Bernoulli",
+  "path": "FormalConjectures/Wikipedia/RegularPrimes.lean"
+ },
+ "FC-655": {
+  "case": "regular",
+  "version": "post",
+  "decl": "isRegularPrime_iff_Bernoulli",
+  "path": "FormalConjectures/Wikipedia/RegularPrimes.lean"
+ },
+ "FC-124": {
+  "case": "snake",
+  "version": "pre",
+  "decl": "snake_upper_bound",
+  "path": "FormalConjectures/Wikipedia/SnakeInTheBox.lean"
+ },
+ "FC-845": {
+  "case": "snake",
+  "version": "post",
+  "decl": "snake_upper_bound",
+  "path": "FormalConjectures/Wikipedia/SnakeInTheBox.lean"
+ }
+}
