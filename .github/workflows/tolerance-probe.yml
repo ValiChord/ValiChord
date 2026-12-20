@@ -1,0 +1,40 @@
+# One-off measuring instrument for docs/cross_field_scan/tolerance (screen step 3).
+# Runs only on its own research branch; removed before the PR (copy kept as workflow.yml.txt).
+name: Tolerance probe
+on:
+  push:
+    branches: [research/tolerance-measure]
+    paths:
+      - 'docs/cross_field_scan/tolerance/probe.py'
+      - '.github/workflows/tolerance-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+        stack:
+          - { py: '3.10', pkgs: 'numpy==1.26.4 scipy==1.11.4', name: old }
+          - { py: '3.13', pkgs: 'numpy scipy', name: new }
+        threads: ['1', '4']
+    runs-on: ${{ matrix.os }}
+    env:
+      OMP_NUM_THREADS: ${{ matrix.threads }}
+      OPENBLAS_NUM_THREADS: ${{ matrix.threads }}
+      MKL_NUM_THREADS: ${{ matrix.threads }}
+      VECLIB_MAXIMUM_THREADS: ${{ matrix.threads }}
+      PROBE_LABEL: ${{ matrix.os }}-${{ matrix.stack.name }}-t${{ matrix.threads }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.stack.py }}
+      - run: python -m pip install --quiet ${{ matrix.stack.pkgs }}
+      - run: python -I docs/cross_field_scan/tolerance/probe.py --repeats 3 --seeds 10 > probe-${{ env.PROBE_LABEL }}.json
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ env.PROBE_LABEL }}
+          path: probe-${{ env.PROBE_LABEL }}.json
