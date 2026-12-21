@@ -70,7 +70,7 @@ docker-compose.yml
     │   Holochain conductor + researcher.happ (DNAs 1, 3, 4)
     │   researcher-node.mjs — HTTP API:
     │     POST /lock-result, POST /submit-request
-    │     POST /reveal, GET /phase, GET /record
+    │     POST /reveal, GET /phase, GET /record, GET /progress
     │
     ├─ validator-1 (port 3002 on host)
     ├─ validator-2 (port 3003 on host)
@@ -78,7 +78,7 @@ docker-compose.yml
         Each: Holochain conductor + validator.happ (DNAs 2, 3, 4)
               validator-node.mjs — HTTP API:
                 POST /commit, POST /reveal
-                POST /create-harmony-record
+                POST /create-harmony-record, GET /progress
 
 ai_validator.py --mode decentralised
     │
@@ -96,15 +96,15 @@ ai_validator.py --mode decentralised
               ├─ (1) POST researcher:3001/submit-request
               │       → submit_validation_request (DNA 3)
               │       → ValidationRequest on shared DHT
-              │       + 20s gossip wait
+              │       + wait until validator-1 can see it
               │
               ├─ (2) POST validator-1:3002/commit
-              │       publish_validator_profile → claim_study (retry 12×5s)
+              │       publish_validator_profile → claim_study (retry 30×2s)
               │       → receive_task → seal_private_attestation
               │       → post_commit → CommitmentAnchor on shared DHT
-              │       + 30s gossip wait
+              │       + wait until validator-2 can see 1 commitment
               ├─ (3) POST validator-2:3003/commit  (same)
-              │       + 30s gossip wait
+              │       + wait until validator-3 can see 2 commitments
               ├─ (4) POST validator-3:3004/commit  (same)
               │
               ├─ (5) Poll GET researcher:3001/phase?hash=…
@@ -116,12 +116,12 @@ ai_validator.py --mode decentralised
               │
               ├─ (6b) POST validator-1:3002/reveal
               │        → submit_attestation (DNA 3, SHA-256 verified)
-              │        + 15s gossip wait
+              │        + wait until validator-1 can see it
               │       POST validator-2:3003/reveal  (same)
               │       POST validator-3:3004/reveal  (same)
               │
               └─ (7) POST validator-1:3002/create-harmony-record
-                      check_and_create_harmony_record (DNA 4, retry 12×5s)
+                      check_and_create_harmony_record (DNA 4, retry 30×2s)
                       → HarmonyRecord on public Governance DHT
 ```
 
@@ -280,10 +280,10 @@ python3 demo/ai_validator.py --mode decentralised
   Validator 2: http://localhost:3003
   Validator 3: http://localhost:3004
 
+  Waiting for the researcher node to see the validators…
   (0) Researcher locking result…
       Commitment sealed: uhCEk…
   (1) Submitting ValidationRequest (num_validators_required=3)…
-  (1b) Waiting 20s for ValidationRequest to propagate via DHT…
   (2) Validator 1 committing blind…
   (3) Validator 2 committing blind…
   (4) Validator 3 committing blind…
@@ -325,7 +325,7 @@ python3 demo/ai_validator.py --mode decentralised
 ════════════════════════════════════════════════════════════
 ```
 
-Total wall time is approximately 4–5 minutes. The majority is DHT gossip wait time.
+Wall time depends on how fast the nodes and the model answer. The runner waits for data to arrive, not for fixed times (see [DHT propagation and retry design](#dht-propagation-and-retry-design)).
 
 When you open the shareable URL in a browser, you see the live HarmonyRecord returned directly from the Holochain node:
 
@@ -383,16 +383,22 @@ The hardest engineering problem in this demo is DHT gossip propagation lag: data
 
 | Gate | Mechanism | Maximum wait |
 |---|---|---|
-| ValidationRequest visible to validators | Explicit 20s sleep after `/submit-request` before any validator commits | 20s (fixed) |
-| `claim_study` — ValidationRequest gossiped | 12-attempt retry loop, 5s apart in `validator-node.mjs` | 60s per validator |
-| Phase gate (RevealOpen) | Python polls `GET /phase` every 2s | 240s |
-| Validator CommitmentAnchors staggered | 30s sleep between validator commits | n/a |
-| HarmonyRecord creation | 12-attempt retry loop, 5s apart in `validator-node.mjs` | 60s |
+| Researcher can reach the validators | Python polls `GET /progress?what=peers` before the first write | 60s |
+| ValidationRequest visible to a validator | Python polls that validator's `GET /progress?what=request` before its commit | 120s per validator |
+| `claim_study` — ValidationRequest gossiped | 30-attempt retry loop, 2s apart in `validator-node.mjs` | 60s per validator |
+| Phase gate (RevealOpen) | Python polls `GET /phase` every 1s | 240s |
+| Earlier commitments visible to the next validator | Python polls that validator's `GET /progress?what=commitments` before its commit | 120s per validator |
+| Reveals visible to validator 1 | Python polls `GET /progress?what=attestations` after each reveal | 60s per reveal |
+| HarmonyRecord creation | 30-attempt retry loop, 2s apart in `validator-node.mjs` | 60s |
 | `get_current_phase` gossip miss | `Ok(None)` return — caller retries | per-call |
+
+The commitment wait must not be removed. The validator that completes the set opens the reveal phase from its own post-commit check, which runs once. If it cannot yet see the other commitments, it does not write the PhaseMarker, nobody checks again, and the round never opens.
+
+If a wait runs out, the runner prints a warning and carries on, as the old fixed sleeps (20s, 30s and 15s) always did. Nodes built before `/progress` existed return 404 for it, and the runner falls back to those sleeps.
 
 The key insight: `get_current_phase` in Rust returns `Ok(None)` (not an error) when the PhaseMarker record body hasn't gossiped yet — even if the link to it has. This allows JavaScript callers to retry gracefully rather than receiving a 502.
 
-Similarly, `claim_study` returns `Option<ActionHash>` — `None` when the ValidationRequest hasn't propagated yet. The JavaScript commit loop retries until it gets `Some(hash)`.
+Similarly, `claim_study` returns `Option<ActionHash>` — `None` when the link to the ValidationRequest has arrived but its record hasn't. If the link hasn't arrived either, it throws "No ValidationRequest found", which the commit loop also treats as "not yet". The JavaScript commit loop retries until it gets `Some(hash)`.
 
 ---
 
