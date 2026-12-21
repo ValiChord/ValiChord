@@ -19,7 +19,7 @@
 import { createServer } from 'node:http';
 import {
   withSession, retryOnNetworkError, readBody, loadHcClient, externalHashFromB64,
-  checkNodeKey, capMap,
+  checkNodeKey, capMap, validatorModelMetric,
 } from './node-lib.mjs';
 
 const PORT = parseInt(process.env.NODE_API_PORT || '3001', 10);
@@ -98,7 +98,11 @@ const server = createServer(async (req, res) => {
         request_ref: hashBytes,
         outcome,
         outcome_summary: {
-          key_metrics:                 body.metrics,
+          // Optional model label (multi-model panel demo): one extra row,
+          // asserted by this validator, ignored by numeric convergence.
+          key_metrics:                 validatorModelMetric(verdict.model)
+                                         ? [...body.metrics, validatorModelMetric(verdict.model)]
+                                         : body.metrics,
           effect_direction_matches:    null,
           confidence_interval_overlap: null,
           overall_agreement:           agreementLevel,

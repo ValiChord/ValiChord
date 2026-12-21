@@ -1,0 +1,19 @@
+{
+ "about": "Nine validator seats for panel_round.py, one model each, plus reserves used in order when a seat's model fails. Free models only (OpenRouter ':free' variants and Gemini's free tier). Order revised 20 Dec 2026 after a trial run: models that answered reliably hold seats; nemotron-3-ultra was 'degraded' at NVIDIA all day and intellect-4 / gemma were mostly rate-limited upstream, so they sit later. Free models come and go: re-check before a public run.",
+ "seats": [
+  {"label": "z-ai/glm-5.3",                       "provider": "openrouter", "model": "z-ai/glm-5.3:free"},
+  {"label": "google/gemini-flash",                "provider": "gemini",     "model": "gemini-flash-latest"},
+  {"label": "google/gemini-flash-lite",           "provider": "gemini",     "model": "gemini-flash-lite-latest"},
+  {"label": "nvidia/nemotron-3.5-super",          "provider": "openrouter", "model": "nvidia/nemotron-3.5-super-vl:free"},
+  {"label": "nvidia/nemotron-3.5-lightning",      "provider": "openrouter", "model": "nvidia/nemotron-3.5-lightning:free"},
+  {"label": "recursive/flint-v1.1",               "provider": "openrouter", "model": "recursive/flint-v1.1:free"},
+  {"label": "liquid/lfm-3-1.7b",                  "provider": "openrouter", "model": "liquid/lfm-3-1.7b:free"},
+  {"label": "google/gemma-4-31b",                 "provider": "openrouter", "model": "google/gemma-4-31b-it:free"},
+  {"label": "prime-intellect/intellect-4",        "provider": "openrouter", "model": "prime-intellect/intellect-4:free"}
+ ],
+ "reserves": [
+  {"label": "google/gemma-4-26b",                 "provider": "openrouter", "model": "google/gemma-4-26b-a4b-it:free"},
+  {"label": "nvidia/nemotron-3-ultra",            "provider": "openrouter", "model": "nvidia/nemotron-3-ultra-550b-a55b:free"},
+  {"label": "openrouter/free (auto-picked)",      "provider": "openrouter", "model": "openrouter/free"}
+ ]
+}

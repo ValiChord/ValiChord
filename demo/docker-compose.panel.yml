@@ -1,0 +1,145 @@
+# Panel demo add-on: six more validator conductors (validator-4 .. validator-9),
+# for nine validators in all. Use together with the main file:
+#   docker compose -f demo/docker-compose.yml -f demo/docker-compose.panel.yml up -d --build
+# Each new validator has its own volume, so its own keypair. Host ports 3005-3010.
+
+services:
+  validator-4:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile.node
+    restart: unless-stopped
+    environment:
+      ROLE:         validator
+      BOOTSTRAP_URL: http://bootstrap:9000
+      NETWORK_SEED:  valichord-demo-decentralised
+      ADMIN_PORT:    "4444"
+      APP_PORT:      "4500"
+      NODE_API_PORT: "3001"
+    volumes:
+      - validator4_data:/app/demo/conductor_data
+    networks:
+      - valichord
+    depends_on:
+      bootstrap:
+        condition: service_healthy
+    ports:
+      - "3005:3001"   # validator-4 API on host port 3005
+
+  validator-5:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile.node
+    restart: unless-stopped
+    environment:
+      ROLE:         validator
+      BOOTSTRAP_URL: http://bootstrap:9000
+      NETWORK_SEED:  valichord-demo-decentralised
+      ADMIN_PORT:    "4444"
+      APP_PORT:      "4500"
+      NODE_API_PORT: "3001"
+    volumes:
+      - validator5_data:/app/demo/conductor_data
+    networks:
+      - valichord
+    depends_on:
+      bootstrap:
+        condition: service_healthy
+    ports:
+      - "3006:3001"   # validator-5 API on host port 3006
+
+  validator-6:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile.node
+    restart: unless-stopped
+    environment:
+      ROLE:         validator
+      BOOTSTRAP_URL: http://bootstrap:9000
+      NETWORK_SEED:  valichord-demo-decentralised
+      ADMIN_PORT:    "4444"
+      APP_PORT:      "4500"
+      NODE_API_PORT: "3001"
+    volumes:
+      - validator6_data:/app/demo/conductor_data
+    networks:
+      - valichord
+    depends_on:
+      bootstrap:
+        condition: service_healthy
+    ports:
+      - "3007:3001"   # validator-6 API on host port 3007
+
+  validator-7:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile.node
+    restart: unless-stopped
+    environment:
+      ROLE:         validator
+      BOOTSTRAP_URL: http://bootstrap:9000
+      NETWORK_SEED:  valichord-demo-decentralised
+      ADMIN_PORT:    "4444"
+      APP_PORT:      "4500"
+      NODE_API_PORT: "3001"
+    volumes:
+      - validator7_data:/app/demo/conductor_data
+    networks:
+      - valichord
+    depends_on:
+      bootstrap:
+        condition: service_healthy
+    ports:
+      - "3008:3001"   # validator-7 API on host port 3008
+
+  validator-8:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile.node
+    restart: unless-stopped
+    environment:
+      ROLE:         validator
+      BOOTSTRAP_URL: http://bootstrap:9000
+      NETWORK_SEED:  valichord-demo-decentralised
+      ADMIN_PORT:    "4444"
+      APP_PORT:      "4500"
+      NODE_API_PORT: "3001"
+    volumes:
+      - validator8_data:/app/demo/conductor_data
+    networks:
+      - valichord
+    depends_on:
+      bootstrap:
+        condition: service_healthy
+    ports:
+      - "3009:3001"   # validator-8 API on host port 3009
+
+  validator-9:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile.node
+    restart: unless-stopped
+    environment:
+      ROLE:         validator
+      BOOTSTRAP_URL: http://bootstrap:9000
+      NETWORK_SEED:  valichord-demo-decentralised
+      ADMIN_PORT:    "4444"
+      APP_PORT:      "4500"
+      NODE_API_PORT: "3001"
+    volumes:
+      - validator9_data:/app/demo/conductor_data
+    networks:
+      - valichord
+    depends_on:
+      bootstrap:
+        condition: service_healthy
+    ports:
+      - "3010:3001"   # validator-9 API on host port 3010
+
+volumes:
+  validator4_data:
+  validator5_data:
+  validator6_data:
+  validator7_data:
+  validator8_data:
+  validator9_data:

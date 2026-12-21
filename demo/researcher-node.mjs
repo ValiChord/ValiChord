@@ -22,6 +22,7 @@ import { createServer } from 'node:http';
 import {
   withSession, readBody, loadHcClient, externalHashFromB64,
   buildNumericConvergence, executionAgreementNote, checkNodeKey, capMap,
+  summariseValidators,
 } from './node-lib.mjs';
 
 const PORT = parseInt(process.env.NODE_API_PORT || '3001', 10);
@@ -321,6 +322,8 @@ const server = createServer(async (req, res) => {
         if (revealEntry && attEntries.length > 0) {
           const researcherMetrics = revealEntry.metrics ?? [];
           enrichment.numeric_convergence = buildNumericConvergence(researcherMetrics, attEntries);
+          // Per-validator verdicts, with the model label where one was given.
+          enrichment.validators = summariseValidators(attEntries);
           enrichment.committed_claim = researcherMetrics.map(m => ({
             metric: m.metric_name, value: m.produced_value, interval: m.expected_value,
           }));
