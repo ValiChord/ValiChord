@@ -1,0 +1,53 @@
+{
+  "step": "statement_alignment",
+  "outcome": "failure",
+  "summary": "The selected theorem's Lean statement is materially stronger than and different from its docstring. Quantifying over every k in Finset.Icc 2 (p - 3) instead of only even k makes the Bernoulli-numerator condition fail for every prime p ≥ 7 (odd-index Bernoulli numbers vanish and p divides the numerator 0), so the stated biconditional would force every prime from 7 upward to be irregular, contradicting the same module's small_regular_primes and the advertised Kummer criterion. The Lean statement must restrict the divisibility condition to even indices, and the docstring must state that restriction explicitly.",
+  "findings": [
+    {
+      "declaration": "isRegularPrime_iff_Bernoulli",
+      "location": "challenge_source: docstring and statement of isRegularPrime_iff_Bernoulli in FormalConjectures/Wikipedia/RegularPrimes.lean",
+      "message": "The statement does not express the docstring's advertised criterion. The docstring presents the Kummer equivalence — a prime p is regular iff p does not divide the numerator of the Bernoulli numbers up to index p - 3 — but the Lean statement quantifies over every k ∈ Finset.Icc 2 (p - 3) with no restriction to even k. Every odd-index Bernoulli number with k ≥ 3 vanishes, so (bernoulli' k).num = 0 and every prime divides 0; hence the right-hand side is false for every prime p ≥ 7 (for p = 7, k = 3 lies in Finset.Icc 2 4), and the biconditional then asserts ¬ IsRegularPrime 7, and likewise ¬ IsRegularPrime p for every prime p ≥ 7. This is materially stronger than and different from the presented claim: it contradicts small_regular_primes in the same module (7, 11, …, 31 are regular) and the classification of 37 as the first irregular prime, so the statement as written is mathematically false and cannot be proved as intended. Change the Lean statement to restrict the divisibility condition to even indices, for example `∀ k ∈ Finset.Icc 2 (p - 3), 2 ∣ k → ¬ (p : ℤ) ∣ (bernoulli' k).num` (or quantify over k with `bernoulli' (2 * k)` and 2 * k ≤ p - 3), and change the docstring to state the even-index restriction explicitly (the even Bernoulli numbers B₂, B₄, …, B_{p−3}). Both the Lean statement and the prose must change."
+    }
+  ],
+  "scores": {
+    "statement_alignment": 2
+  },
+  "trust_level": null,
+  "sources_checked": [
+    "challenge_source",
+    "formalization_metadata",
+    "comparator_config",
+    "project_readme",
+    "FormalConjectures/Wikipedia/RegularPrimes.lean"
+  ],
+  "declarations_checked": [
+    "isRegularPrime_iff_Bernoulli"
+  ],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: `IsRegularPrime p ↔ ∀ k ∈ Finset.Icc 2 (p - 3), ¬ (p : ℤ) ∣ (bernoulli' k).num` under `[Fact p.Prime]`; Mathlib facts used: bernoulli' 3 = 0, Rat.num 0 = 0, and (p : ℤ) ∣ 0 holds for every p.",
+      "message": "Exact-agreement audit of the selected theorem: the defect is not an artifact of a totalized operation outside the effective domain. Primes p ≥ 7 are squarely inside the claimed scope and force 3 ∈ Finset.Icc 2 (p - 3), where the vanishing Bernoulli number makes the negated divisibility false, so the right-hand side is false for every prime p ≥ 7 while IsRegularPrime 7 is true (the class number of ℚ(ζ₇) is 1). The convention difference between Mathlib's `bernoulli` and `bernoulli'` occurs only at index 1, which lies outside the interval, so it does not affect the analysis."
+    },
+    {
+      "evidence": "challenge_source: `Finset.Icc 2 (p - 3)` with truncated ℕ subtraction; p = 2 and p = 3 give Icc 2 0 = ∅, p = 5 gives Icc 2 2 = {2} with bernoulli' 2 = 1/6 and numerator 1.",
+      "message": "Excluded failure modes recorded under the effective-domain rule: for p = 2 and p = 3 the interval is empty and the right-hand side is vacuously true, matching IsRegularPrime (class number 1); for p = 5 the single condition ¬ 5 ∣ 1 holds. Truncated subtraction and small primes cause no misalignment; the defect first appears at p = 7."
+    },
+    {
+      "evidence": "Docstring: 'it does not divide the numerator of the first `p-3` Bernoulli numbers'; statement range Finset.Icc 2 (p - 3); module citation of the Wikipedia regular-prime article.",
+      "message": "Minor prose imprecision considered and not reported separately: 'the first p-3 Bernoulli numbers' does not literally match the index range 2..p-3 (p-4 indices, and B₀ = 1, B₁ = ±1/2 have numerators ±1, never divisible by an odd prime, so endpoints are harmless), and it omits 'even'. The recognizable intended claim is Kummer's criterion over even indices 2 ≤ k ≤ p-3; the single finding reports the misalignment once, with a correction touching both Lean and docstring."
+    },
+    {
+      "evidence": "Theorem signature `(p : ℕ) [Fact p.Prime]`; `IsRegularPrime` defined with `[Fact p.Prime]` as `p.Coprime <| Fintype.card <| ClassGroup (𝓞 <| CyclotomicField p ℚ)`; divisibility `(p : ℤ) ∣ (bernoulli' k).num`.",
+      "message": "Hypothesis and coercion check: `[Fact p.Prime]` matches the docstring's subject ('a regular prime p') and IsRegularPrime's own instance requirement; the ℤ-coercion of p and Rat.num match 'does not divide the numerator'. No hidden hypotheses or surrogate notions; the sole defect is the missing even-index restriction. IsRegularPrime's docstring matches its definition."
+    },
+    {
+      "evidence": "formalization_metadata: project.description 'See the docstrings in challenge_source.'; alignment.statements maps isRegularPrime_iff_Bernoulli to its docstring; project_readme absent by design ('the docstrings are the informal account').",
+      "message": "project.description is a pointer rather than a self-contained abstract, but the referenced docstrings do identify the mathematical subject of the selection (regular primes, coprimality with the class group of the p-th cyclotomic field, the Bernoulli-numerator criterion), so the abstract is not materially false, misleading, or unrelated to the selected work and omits no distinct principal result family represented by this one-theorem selection. Whether a pointer-only abstract suffices as a public abstract is a metadata-check question, not a statement-alignment finding."
+    },
+    {
+      "evidence": "comparator_config: theorem_names [isRegularPrime_iff_Bernoulli], definition_names [].",
+      "message": "Only isRegularPrime_iff_Bernoulli is compared by this configuration; the module's other declarations (IsRegularPrime, not_isRegularPrime_37, small_regular_primes, regularPrimes, irregularPrimes, infinitude_of_irregularprimes, RegularPrimeConjecture, regularprime_conjecture) were read only as corroborating context. Although not selected, small_regular_primes (7…31 regular) and not_isRegularPrime_37 establish that the Challenge file as a whole is inconsistent with the odd-index reading of the selected theorem, since the file would then assert both that 7 is regular and that it is not."
+    }
+  ]
+}

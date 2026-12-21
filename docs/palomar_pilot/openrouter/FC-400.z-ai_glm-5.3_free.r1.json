@@ -1,0 +1,41 @@
+{
+  "step": "statement_alignment",
+  "outcome": "neutral",
+  "summary": "The single Comparator-selected declaration, erdos_361.asymptotic, faithfully states the asymptotic form of Erdős Problem 361 exactly as the docstrings present it: for c > 0, an explicitly open question about the order of growth, as n → ∞, of the maximal size of a subset of {1, …, ⌊cn⌋} no subset of which sums to n, with the unknown answer left as an explicit placeholder. The supporting definitions' docstrings match their Lean bodies, the c > 0 hypothesis matches the problem statement rather than concealing one, and the degenerate totalizations at n = 0 and c ≤ 0 are excluded by the hypotheses or by the atTop asymptotics. No misalignment between the prose and the Lean was found.",
+  "findings": [],
+  "scores": {"statement_alignment": 4},
+  "trust_level": null,
+  "sources_checked": ["challenge_source", "formalization_metadata", "comparator_config", "project_readme"],
+  "declarations_checked": ["erdos_361.asymptotic"],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: docstrings and def bodies of AvoidsSubsetSum, maxSubsetSumAvoidingCard, subsetSumAvoidanceNumber; docstring and theorem statement of erdos_361.asymptotic",
+      "message": "Exact agreement checks. AvoidsSubsetSum n A: 'no subset B ⊆ A has sum equal to n' matches ∀ B ∈ A.powerset, n ≠ ∑ a ∈ B, a (including the empty subset). maxSubsetSumAvoidingCard N n: 'largest cardinality of a set A ⊆ {1,…,N} such that no subset of A sums to n' matches ((Finset.Icc 1 N).powerset.filter (AvoidsSubsetSum n)).sup Finset.card; Finset.sup over ℕ computes the maximum with ⊥ = 0 on an empty family, so it is the claimed maximum whenever the family is nonempty. subsetSumAvoidanceNumber c n: 'size of the largest set A ⊆ {1,…,⌊cn⌋} such that no subset of A sums to n' matches maxSubsetSumAvoidingCard ⌊c*n⌋₊ n with ⌊·⌋₊ = Nat.floor; the ℕ→ℝ coercion in the asymptotic statement is the standard way to take the order of an integer-valued function. The selected statement quantifies over all c : ℝ with 0 < c and compares at atTop; this matches erdos_361's docstring 'Let c > 0', and the asymptotic docstring's reliance on that problem statement is a presented, not concealed, hypothesis."
+    },
+    {
+      "evidence": "challenge_source: AvoidsSubsetSum (n = 0 case), maxSubsetSumAvoidingCard (Finset.sup of an empty filter), erdos_361.asymptotic (hc : 0 < c, =Θ[atTop])",
+      "message": "Excluded edge cases under the effective-domain rule. For n = 0, AvoidsSubsetSum 0 A is false for every A (the empty subset sums to 0), so maxSubsetSumAvoidingCard N 0 = 0 via the empty-sup totalization; this is invisible to the selected claim because the asymptotic is =Θ[atTop] (only large n matter) and the problem posits 'n some large integer'. For c ≤ 0, ⌊c*n⌋₊ = 0 and the universe is empty; excluded by hc : 0 < c, which the companion docstring states openly. For n ≥ 1 the empty set always avoids, so 'largest cardinality' is a genuine maximum rather than a totalization. No finding warranted."
+    },
+    {
+      "evidence": "challenge_source: theorem erdos_361.asymptotic (answer(sorry) in the statement, sorry proof, @[category research open]); its docstring 'determine the order of growth of the largest cardinality as n → ∞'; formalization_metadata header ('public library of formalised mathematical problems')",
+      "message": "The declaration is an open-problem statement in the established FormalConjectures idiom: answer(sorry) marks an unknown answer and the docstring poses the claim as a question to determine. Prose and Lean therefore agree that no definite asymptotic is claimed, and alignment was judged against that open-problem claim, which the metadata also transparently identifies. Whether any Solution can mechanically discharge a Challenge statement containing the sorryAx-based placeholder is a matter for mechanical verification, not this check. Vacuity was considered and set aside: under Palomar's Comparator process the Challenge statement is fixed, so a Solution cannot substitute a trivially Θ-identical answer function; the trivial-fill risk exists only in the source library's edit-in-place workflow, not in this comparison."
+    },
+    {
+      "evidence": "challenge_source: theorem erdos_361.asymptotic (answer(sorry) elaborated under the binders c, hc); erdos_361 docstring 'Let c > 0 … What is the size …'; subsetSumAvoidanceNumber docstring 'For fixed c and n'",
+      "message": "Quantifier nuance considered. As literally elaborated, answer(sorry) is a closed term not mentioning c, which would make the ∀-c statement demand a single c-uniform comparison function — stronger than the per-c reading 'for fixed c, determine the order of growth' if the true order varied with c. In this idiom the answer hole sits inside the theorem's local context and is intended to be filled by a possibly c-dependent term, and the docstring asserts no c-uniform order; judged non-material under the convention, recorded in case a future filled answer makes the distinction load-bearing."
+    },
+    {
+      "evidence": "formalization_metadata: project.description = 'See the docstrings in challenge_source.'; alignment.statements entry for erdos_361.asymptotic; project_readme absent per the metadata ('there is no separate README')",
+      "message": "project.description is a pointer to the docstrings, and the metadata states the informal account is carried by the docstrings with no README. The account was assembled from the Challenge module documentation and the declaration docstrings as permitted. The abstract points to the mathematical subject and the single selected result family (the asymptotic Erdős-361 question); nothing is false, misleading, or omitted at the level the abstract must cover. Pointer-style abstract and absent README recorded as accounted for and non-material for this step."
+    },
+    {
+      "evidence": "challenge_source module documentation: '*Reference:* [erdosproblems.com/361](https://www.erdosproblems.com/361)'",
+      "message": "Not inspected: review tooling is offline."
+    },
+    {
+      "evidence": "challenge_source: theorems erdos_361 and maxSubsetSumAvoidingCard_three_four, Decidable instance; comparator_config: theorem_names = [erdos_361.asymptotic], definition_names = []",
+      "message": "Context only, not selected: Comparator selects exactly one theorem and no definitions, and the coverage manifest mirrors that. The companion erdos_361 (exact-function form, also answer(sorry)) and the native_decide test maxSubsetSumAvoidingCard_three_four were inspected only because the selected statement depends on their file's definitions; the test's value 2 was hand-checked ({2,3} avoids 4; {1,3} sums to 4, so the full set is excluded). erdos_361's docstring additionally asks whether the answer depends on n in an irregular way; the asymptotic docstring does not claim to resolve irregularity, so no contradiction arises within the selected claim. No previous findings were supplied to this check."
+    }
+  ]
+}

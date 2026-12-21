@@ -1,0 +1,74 @@
+{
+ "PALOMAR-2026-12-20-000010": {
+  "title": "Erdős-Obláth Lean formalization: n! is not x^k + y^k or x^k - y^k",
+  "policy_commit": "12dfdf712ddf2a51e3663b768ca4980a0a02583b",
+  "repo": "kbuehler17/erdos-oblath-lean",
+  "commit": "aa8fdb0a3d6d211f3e36a8bc0dd734967fe35d27",
+  "outcome": "neutral",
+  "warnings": [],
+  "models": [
+   "codex:gpt-6.2-sol"
+  ],
+  "chars": 91631,
+  "missing": []
+ },
+ "PALOMAR-2026-12-20-000085": {
+  "title": "The Brass number Br(3,4) is infinite",
+  "policy_commit": "12dfdf712ddf2a51e3663b768ca4980a0a02583b",
+  "repo": "wispiANt/lean-proofs",
+  "commit": "1b7bcf1223c379a85bb89a66b47feba7b0bd1ea6",
+  "outcome": "neutral",
+  "warnings": [],
+  "models": [
+   "codex:gpt-6.2-sol"
+  ],
+  "chars": 116843,
+  "missing": []
+ },
+ "PALOMAR-2026-12-20-000007": {
+  "title": "Erdős Problem 781: Brown–Erdős–Freedman bounds k^2 - k + 1 ≤ f(k) ≤ (k^3 - 4k + 9) / 3",
+  "policy_commit": "2b00c548f7876b418fef2527635f158a73c07948",
+  "repo": "Inaccessible-Aleph/erdos-781-proofs",
+  "commit": "a7a0ad444a99c82e0e98de7194b75c6d1abddce6",
+  "outcome": "neutral",
+  "warnings": [
+   "The `background` label understates LeSaulnier and Robertson’s role. The abstract says the formalization adapts their strengthened ascending-wave induction and transfers the resulting bound to descending waves to prove the selected upper bound. Use `adapts` for this source and retain the note explaining the transfer."
+  ],
+  "models": [
+   "codex:gpt-6.2-sol"
+  ],
+  "chars": 90209,
+  "missing": []
+ },
+ "PALOMAR-2026-12-20-000034": {
+  "title": "Erdős Problem #916: Thomassen's Special K₄-Subdivision Theorem",
+  "policy_commit": "12dfdf712ddf2a51e3663b768ca4980a0a02583b",
+  "repo": "TWildberger/erdos-916-thomassen-wheel",
+  "commit": "7edd20b3ca99b6f8f862b8188a51d3e586c25436",
+  "outcome": "neutral",
+  "warnings": [
+   "The submission credits Formal Conjectures for the Lean statement it mirrors, but the structured record lists that work only among the mathematical sources. Record it in related_formalizations and explain that it supplied the statement and that this submission supplies the proof."
+  ],
+  "models": [
+   "codex:gpt-6.2-sol"
+  ],
+  "chars": 93129,
+  "missing": []
+ },
+ "PALOMAR-2026-12-20-000078": {
+  "title": "Proof of Erdős Problem 1032 (5-Critical Variant): 5-chromatic critical graphs with linear minimum degree",
+  "policy_commit": "948d98a183daabdf3936c9524d3900ebe896d790",
+  "repo": "Presencis-com/erdos-1032-five-critical-proof",
+  "commit": "6b362f5be5ae707e0fa796bdf412e318aed964e5",
+  "outcome": "neutral",
+  "warnings": [
+   "The `original-proof` designation claims first presentation of the mathematical result. The accompanying note describes the Lean development and its verification, but the submission gives no literature comparison supporting mathematical priority. Clarify what is original about the formalisation and state that mathematical priority is unknown unless a literature account supports it. If the result was proved previously, cite that proof and record the applicable source relationship.",
+   "The `ai-reviewed` status leaves readers unable to tell whether an AI system performed a distinct review before submission. The review notes describe Lean kernel verification, and the automation entry describes human direction and checking. If a distinct AI review occurred, describe what it examined and identify the reviewing system if known. Otherwise, use a status that reflects the checks actually performed."
+  ],
+  "models": [
+   "codex:gpt-6.2-sol"
+  ],
+  "chars": 87912,
+  "missing": []
+ }
+}

@@ -1,0 +1,52 @@
+{
+  "step": "statement_alignment",
+  "outcome": "failure",
+  "summary": "The single selected theorem isRegularPrime_iff_Bernoulli does not state the advertised equivalence: its quantifier runs over all k in [2, p-3], including odd k >= 3 whose Bernoulli numerator is 0 and hence divisible by p, so the right-hand side is false for every prime p >= 7 and the iff denies regularity of all primes >= 7. Lean and the docstring must both change.",
+  "findings": [
+    {
+      "message": "Challenge theorem isRegularPrime_iff_Bernoulli (challenge_source) is docstringed as 'An equivalent definition of a regular prime p is that it does not divide the numerator of the first p-3 Bernoulli numbers', but states IsRegularPrime p <-> ∀ k ∈ Finset.Icc 2 (p - 3), ¬ (p : ℤ) ∣ (bernoulli' k).num under [Fact p.Prime]. The range Icc 2 (p-3) includes odd k >= 3; for such k, bernoulli' k = 0, so (bernoulli' k).num = 0 and (p : ℤ) ∣ 0 holds, making the conjunct ¬ (p : ℤ) ∣ (bernoulli' k).num false. Since k = 3 lies in Icc 2 (p-3) whenever p >= 6, the right-hand side is false for every prime p >= 7 (and k = 5, 7, ... fail similarly for larger p), so the iff asserts IsRegularPrime p <-> False, i.e. that no prime >= 7 is regular. Concrete semantic consequence: the selected statement is materially different from, and false as mathematics against, the advertised Kummer criterion (p regular iff p divides the numerator of none of B_2, B_4, ..., B_{p-3}, the even indices, per the cited Wikipedia regular-prime account); already at p = 7 the theorem is false because 7 is regular (the file's own small_regular_primes docstring lists 7, 11, ..., 31 as regular), and for every prime p >= 7 the Bernoulli side is degenerate regardless of actual divisibility. Correction: Lean must restrict the quantifier to even indices, e.g. ∀ k ∈ Finset.Icc 2 (p - 3), Even k → ¬ (p : ℤ) ∣ (bernoulli' k).num (or filter the even k), and the docstring must name the even-indexed Bernoulli numbers B_2, B_4, ..., B_{p-3} instead of 'the first p-3 Bernoulli numbers'; both Lean and prose must change."
+    }
+  ],
+  "scores": {
+    "statement_alignment": 1
+  },
+  "trust_level": null,
+  "sources_checked": [
+    "challenge_source",
+    "formalization_metadata",
+    "comparator_config",
+    "policy:CONTRIBUTING.md",
+    "policy:rubric.json",
+    "policy:prompts/materiality.md"
+  ],
+  "declarations_checked": [
+    "isRegularPrime_iff_Bernoulli"
+  ],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: module doc /-! Infinite Regular Primes -/, def IsRegularPrime docstring and body, theorem isRegularPrime_iff_Bernoulli docstring and statement",
+      "message": "Agreement checks passed: [Fact p.Prime] hypothesis matches docstring 'regular prime p'; iff shape matches 'equivalent definition'; coercion (p : ℤ) ∣ (bernoulli' k).num matches 'does not divide the numerator' (Rat.num lowest-terms numerator); def IsRegularPrime p.Coprime (Fintype.card (ClassGroup (𝓞 (CyclotomicField p ℚ)))) matches its docstring 'coprime with the order of the class group of the p-th cyclotomic field' (Fintype.card is the order for a finite group; 𝓞 the ring of integers)."
+    },
+    {
+      "evidence": "challenge_source: theorem isRegularPrime_iff_Bernoulli (p : ℕ) [Fact p.Prime]",
+      "message": "Excluded edge cases: for p ∈ {2,3}, p - 3 ≤ 0 in ℕ so Finset.Icc 2 (p-3) = ∅ and the right-hand side is vacuously true; the iff reduces to IsRegularPrime p ↔ True, which holds (class number 1 for ℚ(ζ_2)=ℚ and ℚ(ζ_3)), harmless. p = 5 gives Icc 2 2 = {2}, numerator of B_2 is ±1, not divisible by 5, consistent. The range starts at k = 2 and excludes B'_1 although the docstring says 'first p-3 Bernoulli numbers' (the range has p-4 elements for p ≥ 5); immaterial because (bernoulli' 1).num = 1 is divisible by no prime p ≥ 2 and the even-index criterion excludes B_1 anyway; no finding."
+    },
+    {
+      "evidence": "formalization_metadata: project.description and alignment.statements[0]",
+      "message": "project.description 'See the docstrings in challenge_source.' is a bare pointer; resolved to the Challenge docstrings, which collectively cover regular primes, the class-group definition and the Bernoulli criterion. It is not materially false or misleading, not unrelated, and does not omit the principal result family represented by the selection (the Bernoulli equivalence, docstringed in challenge_source), so no abstract finding. alignment.statements[0].informal pointer likewise resolved to the declaration docstring attached to isRegularPrime_iff_Bernoulli."
+    },
+    {
+      "evidence": "challenge_source module doc citing https://en.wikipedia.org/wiki/Regular_prime ; docstring 'Not in Mathlib.'",
+      "message": "Not inspected: review tooling is offline. The Wikipedia reference and the 'Not in Mathlib' scope claim cannot be checked from the pinned evidence; absent affirmative evidence of a material omission or unsupported claim, no finding. The even-index Kummer criterion B_2, B_4, …, B_{p−3} and the vanishing of Bernoulli numbers at odd indices ≥ 3 used in the finding are standard mathematics and agree with the file's own narrative (small_regular_primes docstring lists 7, 11, …, 31 as regular; not_isRegularPrime_37 docstring)."
+    },
+    {
+      "evidence": "challenge_source module doc 'We also state that there are infinitely many regular primes.' versus def RegularPrimeConjecture and theorem regularprime_conjecture docstring 'Conjecture: The set of regular primes is infinite.'",
+      "message": "The module-doc infinitude headline is carried in the file as RegularPrimeConjecture tagged research open with a Conjecture docstring; it is not part of the selected Comparator configuration and leaves the indexed Bernoulli claim clear, so it is left to later checks rather than repeated here."
+    },
+    {
+      "evidence": "challenge_source: 'import FormalConjecturesUtil'",
+      "message": "The Challenge imports FormalConjecturesUtil, whose source is not in the pinned evidence; the imported concepts used by the compared statement (bernoulli', ClassGroup, CyclotomicField, 𝓞) appear to come from allowlisted libraries (Palomar supplies those pins), so their absence is not a finding; auditability of imported definitions belongs to the definition-fidelity check and is not duplicated here."
+    }
+  ]
+}

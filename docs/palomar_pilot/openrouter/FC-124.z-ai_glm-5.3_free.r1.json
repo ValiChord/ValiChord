@@ -1,0 +1,45 @@
+{
+  "step": "statement_alignment",
+  "outcome": "neutral",
+  "summary": "Every selected declaration expresses the presented mathematical claim. The single Comparator theorem, `snake_upper_bound`, states exactly what its docstring presents: a closed-form upper bound on the length of the longest induced path in the n-dimensional hypercube under the stated hypothesis n ≥ 2, with the n = 1 exclusion disclosed and arithmetically justified, and the Lean right-hand side reproducing the displayed formula term for term. The supporting definitions (hypercube graph, snake as an induced path, longest snake as the maximum snake length) match their docstrings and the standard notions on the finite domain actually used, and the registry abstract points to the docstring account that covers this result family. No material misalignment was found.",
+  "findings": [],
+  "scores": {"statement_alignment": 4},
+  "trust_level": null,
+  "sources_checked": ["challenge_source", "formalization_metadata", "comparator_config", "project_readme"],
+  "declarations_checked": ["snake_upper_bound"],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: docstring and Lean statement of `snake_upper_bound`",
+      "message": "Exact agreement check: the docstring bound 1 + 2^(n-1)*(6n)/(6n + (1/(6*sqrt 6))*n^(1/2) - 7) is the Lean right-hand side (1 : ℝ) + 2 ^ (n - 1) * (6 * n) / (6 * n + (1 / (6 * √6) * √n) - 7) under Lean's left-associative * and /, i.e. ((2^(n-1)·6n)/(6n + √n/(6√6) - 7)); the hypothesis hn : 2 ≤ n matches 'For n ≥ 2'; the natural LHS is coerced to ℝ; √n and √6 are real square roots of coerced arguments so n^(1/2) = √n. No discrepancy in quantifiers, hypotheses, coercions, or claimed scope."
+    },
+    {
+      "evidence": "challenge_source: hypothesis hn : 2 ≤ n and docstring sentence 'The case n = 1 is excluded since the right-hand side is negative there'",
+      "message": "Excluded degenerate cases under the effective-domain rule: with n ≥ 2 the natural subtraction n - 1 is untruncated so 2 ^ (n - 1) is the intended power; the stated exclusion reason is arithmetically correct (at n = 1 the bound evaluates to about -5.44 < 0 while the longest induced path in Q_1 has length 1); the divisor 6n + √n/(6√6) - 7 is positive throughout n ≥ 2 (about 5.10 at n = 2), so no division or sign degeneracy arises on the claimed domain."
+    },
+    {
+      "evidence": "challenge_source: `LongestSnakeInGraph` = sSup {k | ∃ S, IsSnakeInGraphOfLength G S k}, instantiations only at `Hypercube n`, and `snake_zero_zero`",
+      "message": "The sSup totalization is never exercised on the selected statement's domain: `Finset (Fin n)` is finite with 2^n ≥ 1 vertices, the length set contains 0 (the one-vertex induced subgraph of `Walk.nil`, used explicitly in `snake_zero_zero`) and is bounded above by 2^n - 1, so the supremum is an attained maximum and the definition has its ordinary meaning for every n that occurs."
+    },
+    {
+      "evidence": "challenge_source: docstrings and bodies of `Hypercube` and `IsSnakeInGraphOfLength`; docstring of `snake_small_dimensions`",
+      "message": "`P.IsPath ∧ G' = P.toSubgraph ∧ G'.IsInduced` is the standard induced path (no repeated vertices; every graph edge between support vertices is an edge of the walk) and `P.length` counts edges, consistent with 'induced path of length k' and with the edge-count value table 0, 1, 2, 4, 7, 13, 26, 50, 98; `fromRel fun a b => (a ∆ b).card = 1` is the standard n-cube, and a symmetric difference of cardinality 1 already forces a ≠ b, so fromRel's distinctness requirement is vacuous here."
+    },
+    {
+      "evidence": "formalization_metadata: project.description = 'See the docstrings in challenge_source.' and the alignment entry for `snake_upper_bound`",
+      "message": "The registry abstract is a pointer, which was resolved against challenge_source: the docstrings collectively present the snake-in-the-box subject and the upper-bound result family containing the selected theorem, so no abstract finding is created; the pointer's terseness as a public abstract is a metadata-shape matter handled by intake and the metadata check, not a statement misalignment."
+    },
+    {
+      "evidence": "comparator_config: theorem_names = ['snake_upper_bound'], definition_names = []; challenge_source other declarations",
+      "message": "Scope note: only `snake_upper_bound` is in scope; the `sorry` in its Challenge body is a permitted deliberate hole discharged by the Solution under Comparator, and the unselected declarations (`snake_zero_zero`, `snake_small_dimensions`, `snake_dim_nine`, `snake_dim_nine_lower_bound`) with their `sorry`/`answer(sorry)` markers are outside this configuration."
+    },
+    {
+      "evidence": "challenge_source: docstring wording 'an upper bound'; the bound evaluated at n = 9 (about 293.9) against `snake_dim_nine_lower_bound` (190 ≤ LongestSnakeInTheBox 9)",
+      "message": "No tightness overclaim: the docstring says only 'an upper bound', not the best known bound, and the formula is far from tight at specific dimensions; nothing in the prose asserts sharpness or provenance beyond the module's Wikipedia reference."
+    },
+    {
+      "evidence": "project_readme input (absent) and formalization_metadata header 'there is no separate README'; no previous_findings content was supplied to this step",
+      "message": "The README location was checked and is absent exactly as declared, so the docstrings are the whole informal account and they suffice to identify and assess the selected claim; no previous findings were supplied, so nothing was withheld as already established."
+    }
+  ]
+}

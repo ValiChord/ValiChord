@@ -1,0 +1,57 @@
+{
+  "step": "statement_alignment",
+  "outcome": "failure",
+  "summary": "The single selected theorem prime_divides_some_term literally restates the headline 'every prime p divides some term', but the Challenge itself proves a 0 = 0 and a 3 = 0, so the existential ∃ n, (p:ℤ) ∣ a n is discharged by the degenerate zero term n = 3 (or n = 0) for every p, prime or not, with hp unused; the formal statement is therefore vacuous and materially weaker than the substantive divisibility phenomenon the docstring presents (contrast with A105750 type-1 primes, Note witnesses odd p ∣ a(p), 2 ∣ a(4) = -40).",
+  "findings": [
+    {
+      "file": "challenge_source (module OeisA105751, declaration prime_divides_some_term)",
+      "message": "The selected declaration prime_divides_some_term (p : ℕ) (hp : p.Prime) : ∃ n : ℕ, (p : ℤ) ∣ a n can be vacuously true and is materially weaker than the mathematical claim presented in its docstring. The Challenge proves a 0 = 0 and a 3 = 0 as term theorems (a_0 : a 0 = 0, a_3 : a 3 = 0, discharged by delta a; norm_num), so the witness n := 3 (already n := 0) yields (p : ℤ) ∣ a 3 = (p : ℤ) ∣ 0, which holds for every integer p by dvd_zero; the hypothesis hp : p.Prime is unused and even non-primes satisfy the statement. Comparator therefore accepts any trivial discharge and establishes nothing about the advertised phenomenon. The docstring presents 'every prime p divides some term of this sequence' as a substantive discovery ('Numerical calculation suggests that a similar division holds in this case', 'unlike in A105750, the set of type 1 primes is empty') and its Note advertises specific nontrivial witnesses (odd prime p divides a(p); for p = 2, 2 divides a(4) = -40), but the existential ranges over all n ∈ ℕ including the degenerate zero terms a(0) = 0 and a(3) = 0, so the recorded statement does not express the claimed nontrivial divisibility into nonzero terms. Concrete semantic consequence: the entry would register a trivially true statement as the mathematical result, and the A105750 contrast plus the Note's witnesses are not what the formal statement entails (the statement does not entail p ∣ a(p) for odd p, only some n). Correction: restrict the claim away from zero terms, e.g. ∃ n, a n ≠ 0 ∧ (p : ℤ) ∣ a n, or state the Note's specific witnesses (odd p ∣ a(p), 2 ∣ a(4)), and reconcile the docstring so the headline names the nontrivial reading; Lean and prose must both change."
+    }
+  ],
+  "scores": {
+    "statement_alignment": 2
+  },
+  "trust_level": null,
+  "sources_checked": [
+    "policy:CONTRIBUTING.md",
+    "policy:rubric.json",
+    "policy:prompts/materiality.md",
+    "formalization_metadata",
+    "challenge_source: module docstring OeisA105751",
+    "challenge_source: def a docstring and definition body",
+    "challenge_source: term theorems a_0, a_1, a_2, a_3, a_4",
+    "challenge_source: theorem prime_divides_some_term docstring and statement",
+    "comparator_config",
+    "project_readme (declared none: docstrings are the informal account)"
+  ],
+  "declarations_checked": [
+    "prime_divides_some_term"
+  ],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: def a (n : ℕ) : ℤ := let productTerm (k : ℕ) : ℂ := 1 + (k : ℂ) * I; Int.floor ((Finset.range (n + 1)).prod productTerm).im, versus docstring 'a n is the imaginary part of ∏_{k=0}^n (1 + k·i)'",
+      "message": "Positive check: Finset.range (n+1) = {0,…,n} and factor 1 + (k:ℂ)*I match ∏_{k=0}^n (1 + k·i) exactly, scope and coercion faithful; small values a_0..a_4 = 0,1,3,0,-40 recompute by hand and match the term theorems. Excluded failure mode (totalized operation): Int.floor over .im : ℝ is identity because every factor 1 + k·i is a Gaussian integer, products of Gaussian integers are Gaussian integers, so .im ∈ ℤ and floor of an integer-valued real is itself; docstring 'imaginary part' is exact, no finding for the floor."
+    },
+    {
+      "evidence": "challenge_source: term theorems a_0 : a 0 = 0 and a_3 : a 3 = 0, proved by delta a; norm_num [Finset.prod] inside the pinned Challenge",
+      "message": "These two zero terms are the root cause of the vacuity finding: n := 3 (n >= 1, so independent of any OEIS offset quibble about n = 0) discharges ∃ n, (p:ℤ) ∣ a n as p ∣ 0 for every p without hp : p.Prime; even n := 0 works. Exact agreement checks on the literal headline: ∀ p prime ∃ n p ∣ a n does match prose 'every prime p divides some term'; coercion (p : ℤ) from ℕ is faithful for primes; hp : p.Prime matches 'prime p'; ∃ n : ℕ matches 'some term of the sequence {a(n)}'."
+    },
+    {
+      "evidence": "challenge_source: prime_divides_some_term docstring Note 'The triangular number n*(n+1)/2 divides a(n) (see A164652). In particular, if p is an odd prime then p divides a(p). For p=2, 2 divides a(4)=-40.'",
+      "message": "Considered but folded into the vacuity finding's correction rather than a separate finding: the Note asserts stronger specific witnesses (odd p ∣ a(p), 2 ∣ a(4) = -40) that the selected ∃-statement does not entail; hand checks (T_2=3∣3, T_4=10∣-40, T_5=15∣-90, T_6=21∣1050, 5∣a(5)=-90, 7∣a(7)=6160) are consistent with the Note, and a(4) = -40 matches the proved term theorem, so the Note is not false on pinned evidence; the headline claim itself is the ∃ form and is what the declaration formalizes."
+    },
+    {
+      "evidence": "docstrings cite OEIS A105751 b-file, A105750 (type-1 contrast), A164652, Moll's conjecture 5.5; none of these sources is present in the supplied evidence",
+      "message": "Not inspected: review tooling is offline. The A105750 contrast ('unlike in A105750, the set of type 1 primes is empty') and the b-file values could not be checked against the cited sources; no finding rests on them, the vacuity finding rests only on the pinned Challenge theorems a 0 = 0 and a 3 = 0."
+    },
+    {
+      "evidence": "formalization_metadata: project.description 'See the docstrings in challenge_source.'; alignment.statement informal 'The docstring attached to this declaration in challenge_source.'",
+      "message": "Pointer resolved against the supplied challenge_source; the docstrings collectively identify the subject (imaginary part of ∏(1+k·i), OEIS A105751) and the selected result family (prime divisibility into the sequence), so no abstract-level finding for omission or falsity; the weak pointer wording is owned by the metadata/clarity checks, not statement alignment."
+    },
+    {
+      "evidence": "comparator_config {\"theorem_names\": [\"prime_divides_some_term\"], \"definition_names\": []}",
+      "message": "Coverage manifest: exactly one selected theorem, no selected definitions; declarations_checked lists the theorem only, in configuration order. Non-selected declarations (a_0..a_4 tests, conjecture, conjecture.variants.moll_p_mod_4_eq_1 with their Moll 5.5 docstrings) were not audited for alignment here."
+    }
+  ]
+}

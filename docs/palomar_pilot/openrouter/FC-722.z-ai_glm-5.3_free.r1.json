@@ -1,0 +1,33 @@
+{
+  "step": "statement_alignment",
+  "outcome": "neutral",
+  "summary": "The single Comparator-selected theorem records the failure of the pseudo-Selfridge primality test as the existence of a natural number that satisfies the test's conditions yet is not prime; its docstring presents the same test and asserts 'This test does not work', every stated condition matches the corresponding IsPseudoSelfridge field, and the abstract's declared pointer to the challenge docstrings resolves to this account. No blocking problem found.",
+  "findings": [],
+  "scores": {"statement_alignment": 4},
+  "trust_level": null,
+  "sources_checked": ["challenge_source", "formalization_metadata", "comparator_config"],
+  "declarations_checked": ["selfridge_conjecture.variants.exist_pseudo_counterexample"],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: docstring and statement of selfridge_conjecture.variants.exist_pseudo_counterexample; docstring and fields of IsPseudoSelfridge; formalization_metadata alignment entry mapping the declaration to its docstring.",
+      "message": "Exact agreement verified. The docstring's test — p odd, p ≡ ±1 (mod 5), 2^(p-1) ≡ 1 (mod p), F_{p-1} ≡ 0 (mod p) implies p prime — corresponds field-by-field to is_odd : Odd p, mod_5 : p ≡ 1 [MOD 5] ∨ p ≡ 4 [MOD 5] (±1 mod 5 is {1, 4}), pow_2 : 2^(p-1) ≡ 1 [MOD p], and fib : (p-1).fib ≡ 0 [MOD p]; Lean's Nat.fib has fib 0 = 0 and fib 1 = 1, so (p-1).fib is the standard Fibonacci number F_{p-1}. 'This test does not work' negates the displayed implication and is classically equivalent over ℕ to the recorded ∃ n : ℕ, IsPseudoSelfridge n ∧ ¬ n.Prime; the declaration name exist_pseudo_counterexample states the same content, and the docstring needs no named witness because the statement asserts pure existence."
+    },
+    {
+      "evidence": "challenge_source: IsPseudoSelfridge fields instantiated at n = 1 and n = 0; proof body 'use 6601 … decide +kernel'.",
+      "message": "Effective-domain audit. The hypotheses do not exclude n = 1: Odd 1 holds, 1 ≡ 1 [MOD 5], and 2^(1-1) = 1 ≡ 1 [MOD 1] and (1-1).fib = 0 ≡ 0 [MOD 1] hold because congruence modulo 1 is trivial, so the existential is also witnessed by n = 1; n = 0 is excluded by is_odd. Considered as a possible weakening and found non-material: the presented claim is exactly the failure of the implication over odd naturals (which include 1), so the Lean statement is equivalent to the claim as presented rather than weaker, and the proof witness 6601 = 7 · 23 · 41, with 6601 ≡ 1 (mod 5), a Carmichael number and Fibonacci pseudoprime, is a non-degenerate composite counterexample. No prose/Lean mismatch; no finding under the effective-domain rule."
+    },
+    {
+      "evidence": "formalization_metadata: project.description 'See the docstrings in challenge_source.'; alignment.statements entry for the selected declaration; header note declaring there is no separate README; project_readme input absent.",
+      "message": "The registry abstract is an openly declared pointer that resolves within the pinned evidence: the challenge docstrings it names state the subject (Selfridge's primality-testing conjecture and the failing pseudo variant) and the selected result. The abstract is not false, misleading, or unrelated to the selected work and omits no result family of this one-theorem selection, so no abstract finding. The README's absence is declared and the docstrings carry the informal account."
+    },
+    {
+      "evidence": "comparator_config: theorem_names = [\"selfridge_conjecture.variants.exist_pseudo_counterexample\"], definition_names = [].",
+      "message": "The configuration selects one theorem and no definitions, so declarations_checked lists exactly that name in configuration order. IsSelfridge, IsPseudoSelfridge, fermatFactors, and the file's other theorems (the open selfridge_conjecture with sorry, the named counterexamples 6601 and 30889, and the Fermat-number conjectures) are outside this configuration and were not audited as selected declarations; the definition docstrings were inspected only to confirm the selected theorem's prose-to-Lean match."
+    },
+    {
+      "evidence": "Step inputs supplied: policy:CONTRIBUTING.md, policy:rubric.json, policy:prompts/materiality.md, formalization_metadata, challenge_source, project_readme (absent), comparator_config; no previous_findings, mechanical_report, lakefile, or lean_toolchain evidence was provided.",
+      "message": "No previous findings were available to deduplicate, and the audit rests on the challenge source, the formalization metadata, and the comparator configuration; no location outside these was relied on."
+    }
+  ]
+}

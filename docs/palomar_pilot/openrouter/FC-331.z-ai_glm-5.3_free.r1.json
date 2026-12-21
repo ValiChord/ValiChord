@@ -1,0 +1,38 @@
+{
+  "step": "statement_alignment",
+  "outcome": "failure",
+  "summary": "The selected theorem's hypotheses, quantifiers, exponent, and asymptotic direction match its docstring, but the existence claim is unguarded at q = 0, where the empty graph is vacuously bipartite and r-regular and its extremal number is the empty-family totalization 0; the statement can therefore be discharged without Janzer's construction and is materially weaker than the advertised disproof. Lean must exclude the degenerate witness, for example with a nonemptiness guard such as 0 < q.",
+  "findings": [
+    {
+      "evidence": "challenge_source: docstring and Lean statement of erdos_147.variants.janzer_even; formalization_metadata alignment entry",
+      "message": "The existence claim in erdos_147.variants.janzer_even is stated as an unguarded existential over q : ℕ and H : SimpleGraph (Fin q), with nothing excluding q = 0. For q = 0 the unique graph on the empty type Fin 0 is vacuously bipartite and, under the ordinary meaning of r-regular ('every vertex has degree r'), vacuously r-regular; and since every graph contains the empty graph, no graph is free of it, so under the standard reading of extremalNumber n H as the maximum number of edges of an H-free n-vertex graph the extremum runs over an empty family and totalizes to 0, which satisfies the big-O bound trivially. The theorem can therefore be discharged by this degenerate witness alone: a Solution exploiting it would still pass Comparator, and the registered statement would not imply the advertised result, namely Janzer's construction of a genuine r-regular bipartite graph with ex(n;H) << n^(2 - 2/r + ε), which is what refutes the Erdős–Simonovits conjecture for even r >= 4. Neither the hypotheses (r >= 4 even, ε > 0) nor any conjunct excludes this witness, no exclusion is available from the pinned evidence, and the main theorem in the same file guards the analogous empty-type degeneracy with [Nonempty V]. If the imported definitions do in fact exclude the empty graph, that fact is not visible from the Challenge and should be made explicit. Lean must change: add a nonemptiness guard on the witness, e.g. 0 < q (equivalently Nonempty (Fin q)), which makes regularity non-vacuous and forces a genuine r-regular bipartite graph; the prose needs no change."
+    }
+  ],
+  "scores": {"statement_alignment": 2},
+  "trust_level": null,
+  "sources_checked": ["challenge_source", "formalization_metadata", "comparator_config", "project_readme"],
+  "declarations_checked": ["erdos_147.variants.janzer_even"],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: erdos_147.variants.janzer_even, hypothesis hr : 4 ≤ r; unselected erdos_147 for contrast",
+      "message": "Excluded degeneracy under the effective-domain rule: the exponent 2 - 2 / (r : ℝ) divides by the coerced natural r, but hr : 4 ≤ r gives (r : ℝ) ≥ 4 > 0, so no division-at-zero totalization is reachable and the exponent is at least 3/2 + ε > 0 (real power at n = 0 is 0, and atTop asymptotics ignore finitely many n). The unselected main theorem's 2 - 1 / ((H.minDegree : ℝ) - 1) is likewise excluded by 2 ≤ H.minDegree together with its [Nonempty V] guard, and the unselected cubic variant's 4 / 3 + ε is positive outright. No finding for these."
+    },
+    {
+      "evidence": "challenge_source: docstring and Lean statement of erdos_147.variants.janzer_even",
+      "message": "Exact agreement checks: quantifier order (for all even r >= 4, then all ε > 0, then existence of H depending on both) matches the prose; Even r together with 4 ≤ r is exactly 'even r >= 4'; the big-O orientation (fun n => extremalNumber n H) =O[atTop] (fun n => n^(2 - 2/r + ε)) matches 'ex(n;H) << n^(2 - 2/r + ε)'; exponent arithmetic, ℝ coercions (extremal number and n are nonnegative), and the restriction of the witness to some Fin q are all as written (ex(n;·) is isomorphism-invariant and every finite graph is isomorphic to one on Fin q, so the host-type restriction is immaterial)."
+    },
+    {
+      "evidence": "formalization_metadata: project.description ('See the docstrings in challenge_source.') and alignment.statements",
+      "message": "The required registry abstract is a bare pointer; it was resolved within the inspected evidence to the Challenge docstrings, which present the mathematical subject (extremal numbers of bipartite and regular graphs; the Erdős–Simonovits conjecture and its refutation) and the selected result family (Janzer's even-r construction). Under the binding abstract rule it is not materially false or misleading, is not unrelated to the selected work, and omits no distinct principal result family of this selection, so no description finding is made; its adequacy as a standalone synopsis is a metadata and clarity question outside this check."
+    },
+    {
+      "evidence": "challenge_source: erdos_147, erdos_147.variants.cubic, erdos_147.variants.janzer_conjecture; comparator_config theorem_names",
+      "message": "Only erdos_147.variants.janzer_even is in the recorded Comparator selection; the other three declarations were read as narrative context and their docstrings are consistent with the selected account. The unguarded-existential pattern flagged in the finding recurs in the unselected cubic and janzer_conjecture variants (same root cause), but they are outside this configuration and no finding is made about them here. The sorry proofs in the Challenge are deliberate statement holes discharged by the Solution, a mechanical matter bearing on statement content. The formal_proof attribute URL on the main theorem and the cited references were not opened. Not inspected: review tooling is offline."
+    },
+    {
+      "evidence": "challenge_source: erdos_147.variants.janzer_even; IsBipartite, IsRegularOfDegree and extremalNumber are imported via FormalConjecturesUtil and not displayed in the Challenge",
+      "message": "The vacuity finding is argued from the ordinary mathematical meanings the Challenge is held to (r-regular as a universal statement over vertices; ex(n;H) as a maximum over H-free graphs, whose empty-family totalization is 0). No hypothesis, conjunct, or docstring in the pinned evidence excludes the q = 0 witness, so exclusion could not be established and the concern is reported rather than suppressed, per the binding degenerate-operation rule. The answer(False) convention on the unselected main theorem is not used by the selected declaration and has no bearing on it."
+    }
+  ]
+}

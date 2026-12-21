@@ -1,0 +1,24 @@
+{
+  "step": "statement_alignment",
+  "outcome": "neutral",
+  "summary": "The formal statement of erdos_748.variants.lower_bound aligns precisely with the informal docstring claim that f(n) ≥ 2^(n/2).",
+  "findings": [],
+  "scores": {
+    "statement_alignment": 5
+  },
+  "trust_level": null,
+  "sources_checked": [
+    "challenge_source",
+    "formalization.yaml"
+  ],
+  "declarations_checked": [
+    "erdos_748.variants.lower_bound"
+  ],
+  "codes_checked": [],
+  "internal_notes": [
+    {
+      "evidence": "challenge_source: erdos_748.variants.lower_bound",
+      "message": "The theorem asserts `∀ (n : ℕ), 2 ^ (n / 2) ≤ f n`. Natural number division `n / 2` represents ⌊n/2⌋. For n = 0, 2^0 = 1 ≤ f(0) = 1 (empty set is sum-free). The subsets of {⌊n/2⌋ + 1, ..., n} are all sum-free because the minimum pairwise sum is strictly greater than n, giving at least 2^(⌈n/2⌉) ≥ 2^(⌊n/2⌋) sum-free sets. The statement directly matches the docstring."
+    }
+  ]
+}

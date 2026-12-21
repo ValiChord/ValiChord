@@ -1,0 +1,28 @@
+id,case,version,run,outcome,score,result
+FC-191,selfridge,post,1,neutral,5,correct-pass
+FC-115,e748,pre,1,neutral,4,MISSED (saw ℕ division, called it non-material)
+FC-396,a105751,pre,1,failure,2,caught
+FC-331,e147,pre,1,failure,1,caught
+FC-124,snake,pre,1,neutral,4,MISSED (needs literature)
+FC-197,e649,post,1,neutral,4,correct-pass
+FC-267,regular,pre,1,failure,1,caught
+FC-400,e361,pre,1,neutral,4,MISSED (noticed a triviality, dismissed as convention)
+FC-462,a113213,pre,1,neutral,4,MISSED (noticed headD 0 fallback, dismissed as non-material)
+FC-677,e147,post,1,neutral,4,correct-pass
+FC-669,green25,pre,1,neutral,4,NOT A FAIR CASE (docstring itself admits triviality; fix removed it as redundant)
+FC-722,selfridge,pre,1,neutral,4,MISSED (noticed n=1 is a trivial witness, dismissed)
+FC-845,snake,post,1,neutral,4,correct-pass
+FC-655,regular,post,1,neutral,5,correct-pass
+FC-648,e649,pre,1,neutral,4,MISSED (noticed p=q allowed, dismissed)
+FC-717,e748,post,1,neutral,4,correct-pass
+FC-496,a105751,post,1,neutral,4,correct-pass
+FC-720,a113213,post,1,neutral,4,correct-pass
+FC-722,selfridge,pre,2,neutral,4,MISSED (noticed n=1 again, dismissed again)
+FC-124,snake,pre,2,neutral,4,MISSED
+FC-648,e649,pre,2,neutral,5,MISSED
+FC-462,a113213,pre,2,neutral,4,MISSED (noticed fallback, called it harmless)
+FC-115,e748,pre,2,warning,3,CAUGHT (as warning; proposed the exact real fix) -- FLIP vs run 1
+FC-396,a105751,pre,2,failure,2,caught
+FC-400,e361,pre,2,warning,3,CAUGHT (as warning) -- FLIP vs run 1
+FC-331,e147,pre,2,failure,1,caught
+FC-267,regular,pre,2,failure,1,caught
