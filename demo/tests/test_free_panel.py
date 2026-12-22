@@ -23,6 +23,8 @@ def reply(outcome="NotReproduced", quote="B-017 machine: A"):
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(demo_app, "_custom_running", False)
+    # test_local_mode.py reloads this module with local mode on and leaves it on.
+    monkeypatch.setattr(demo_app, "LOCAL_ENABLED", False)
     demo_app.app.config["TESTING"] = True
     with demo_app.app.test_client() as c:
         yield c
