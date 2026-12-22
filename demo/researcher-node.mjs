@@ -9,6 +9,7 @@
  *
  * Endpoints:
  *   GET  /health                   — liveness probe (no auth)
+ *   GET  /progress                 — what this node can see (peers, commitments, …)
  *   POST /lock-result              — lock_researcher_result + extract nonce
  *   POST /submit-request           — submit_validation_request
  *   GET  /phase?hash=<b64>         — get_current_phase (poll until RevealOpen)
@@ -22,7 +23,7 @@ import { createServer } from 'node:http';
 import {
   withSession, readBody, loadHcClient, externalHashFromB64,
   buildNumericConvergence, executionAgreementNote, checkNodeKey, capMap,
-  summariseValidators,
+  summariseValidators, handleProgress,
 } from './node-lib.mjs';
 
 const PORT = parseInt(process.env.NODE_API_PORT || '3001', 10);
@@ -47,6 +48,13 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && url === '/health') {
     res.writeHead(200);
     res.end(JSON.stringify({ status: 'ok', role: 'researcher' }));
+    return;
+  }
+
+  // ── GET /progress ───────────────────────────────────────────────────────────
+  // What this node can see right now; the runner polls it instead of sleeping.
+  if (req.method === 'GET' && url === '/progress') {
+    await handleProgress(parsedUrl.searchParams, res);
     return;
   }
 
@@ -262,8 +270,8 @@ const server = createServer(async (req, res) => {
 
       // Retry until the HarmonyRecord has gossiped to this node (up to 30s).
       let record = null;
-      for (let attempt = 0; attempt < 6 && !record; attempt++) {
-        if (attempt > 0) await new Promise(r => setTimeout(r, 5000));
+      for (let attempt = 0; attempt < 15 && !record; attempt++) {
+        if (attempt > 0) await new Promise(r => setTimeout(r, 2000));
         record = await withSession(async ({ call }) => {
           return call('governance', 'governance_coordinator', 'get_harmony_record', hashBytes);
         });

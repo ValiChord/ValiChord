@@ -340,6 +340,49 @@ def _wait_for_nodes():
         print(f' {label} ready.')
 
 
+def _node_progress(base_url, what, external_hash_b64=None):
+    """How many of `what` a node can see right now.
+
+    None means the node has no /progress endpoint (an image built before it
+    existed). A failed read counts as 0, so the caller simply asks again.
+    """
+    query = {'what': what}
+    if external_hash_b64:
+        query['hash'] = external_hash_b64
+    url = f'{base_url}/progress?{urllib.parse.urlencode(query)}'
+    try:
+        with urllib.request.urlopen(url, timeout=30) as resp:
+            return int(json.loads(resp.read())['count'])
+    except urllib.error.HTTPError as e:
+        return None if e.code == 404 else 0
+    except (OSError, ValueError, KeyError):
+        return 0
+
+
+def _wait_until_seen(base_url, what, need, external_hash_b64=None, *,
+                     old_pause, max_wait=120, every=1.0):
+    """Wait until a node can see `need` of `what`, then return at once.
+
+    Replaces fixed sleeps. On a node image without /progress it falls back to
+    `old_pause`, the fixed sleep that used to be here. If `max_wait` passes, it
+    says so and carries on, as the fixed sleeps always did.
+    Returns True if the condition was seen.
+    """
+    start = time.monotonic()
+    while True:
+        seen = _node_progress(base_url, what, external_hash_b64)
+        if seen is None:
+            time.sleep(old_pause)
+            return False
+        if seen >= need:
+            return True
+        if time.monotonic() - start >= max_wait:
+            print(f'      WARNING: {base_url} sees {seen} of {need} {what} '
+                  f'after {max_wait}s; carrying on.', flush=True)
+            return False
+        time.sleep(every)
+
+
 def run_decentralised_protocol(data_hash: str, metrics: list, verdicts: list,
                                discipline: dict | None = None) -> dict:
     """
@@ -375,6 +418,11 @@ def run_decentralised_protocol(data_hash: str, metrics: list, verdicts: list,
 
     _wait_for_nodes()
 
+    # A write made before a node knows its peers can take minutes to be re-sent,
+    # so make sure the researcher can reach the validators before the first write.
+    print('  Waiting for the researcher node to see the validators…', flush=True)
+    _wait_until_seen(RESEARCHER_URL, 'peers', n_validators, old_pause=0, max_wait=60)
+
     disc = discipline or {'type': 'ComputationalBiology'}
     validator_urls = VALIDATOR_URLS
 
@@ -395,33 +443,33 @@ def run_decentralised_protocol(data_hash: str, metrics: list, verdicts: list,
         'num_validators_required': n_validators,
     })
 
-    # Let ValidationRequest gossip to all validator conductors before any
-    # validator commits — avoids Guard 1 (Local lookup) missing the VR entry.
-    print('  (1b) Waiting 20s for ValidationRequest to propagate via DHT…', flush=True)
-    time.sleep(20)
-
-    # (2–4) Validators commit blind — staggered to avoid simultaneous DHT
-    # gossip spikes on single-machine deployments.
+    # (2–4) Validators commit blind, one at a time. Before each commit, that
+    # validator must be able to see the ValidationRequest and every earlier
+    # commitment. The second part matters: the validator that completes the set is
+    # the one that opens the reveal phase, it checks only once, and nobody checks
+    # again. If it cannot see the others yet, the round is stuck for good.
     for i, (vurl, verdict) in enumerate(zip(validator_urls, verdicts)):
-        print(f'  ({2 + i}) Validator {i + 1} committing blind…')
+        _wait_until_seen(vurl, 'request', 1, external_hash_b64,
+                         old_pause=20 if i == 0 else 0)
+        if i > 0:
+            _wait_until_seen(vurl, 'commitments', i, external_hash_b64, old_pause=30)
+        print(f'  ({2 + i}) Validator {i + 1} committing blind…', flush=True)
         _node_post(f'{vurl}/commit', {
             'external_hash_b64': external_hash_b64,
             'verdict':           verdict,
             'metrics':           metrics,
             'discipline':        disc,
         })
-        if i < len(validator_urls) - 1:
-            time.sleep(30)  # let DHT gossip settle before next commit
 
     # (5) Phase gate — poll until RevealOpen
     print('  (5) Polling phase gate…', end=' ', flush=True)
     phase_url = f'{RESEARCHER_URL}/phase?hash={urllib.parse.quote(external_hash_b64)}'
-    for attempt in range(120):
+    for attempt in range(240):
         phase_resp = _node_get(phase_url)
         if phase_resp.get('phase') is not None:
             print(f'RevealOpen (after {attempt + 1} poll{"s" if attempt else ""}).')
             break
-        time.sleep(2)
+        time.sleep(1)
         print('.', end='', flush=True)
     else:
         die('Phase gate did not open after 240 seconds.')
@@ -434,13 +482,15 @@ def run_decentralised_protocol(data_hash: str, metrics: list, verdicts: list,
     })
     researcher_reveal_hash = reveal_resp.get('researcher_reveal_hash')
 
-    # (6b) Validators reveal — staggered to avoid concurrent DHT write spikes.
+    # (6b) Validators reveal one at a time. After each, wait until validator 1 can
+    # see it: validator 1 writes the HarmonyRecord and needs the full set.
     for i, (vurl, verdict) in enumerate(zip(validator_urls, verdicts)):
         print(f'  (6b) Validator {i + 1} breaking seal…', end=' ', flush=True)
         _node_post(f'{vurl}/reveal', {'external_hash_b64': external_hash_b64})
         print(f'{verdict["outcome"]} ({verdict["confidence"]}) — {verdict["reasoning"]}')
-        if i < len(validator_urls) - 1:
-            time.sleep(15)
+        _wait_until_seen(VALIDATOR_1_URL, 'attestations', i + 1, external_hash_b64,
+                         old_pause=15 if i < len(validator_urls) - 1 else 0,
+                         max_wait=60)
 
     # (7) Create HarmonyRecord (via validator-1 — must be a participating validator)
     print('  (7)  Creating HarmonyRecord on Governance DHT…')

@@ -120,30 +120,50 @@ export async function retryOnNetworkError(fn, label, maxRetries = 5, delayMs = 4
 // call(role, zome, fn, payload) applies deserialize to payload before callZome
 // and serialize to the result — matching serve.mjs behaviour exactly.
 
+// Signing credentials, authorised once per process rather than once per request.
+// Each authorizeSigningCredentials call writes a capability grant to that cell's
+// source chain, so doing it on every request (every poll included) both cost time
+// and grew the chains. @holochain/client keeps the credentials in module memory,
+// so they last as long as this process does.
+let _credentials = null;
+
+async function authoriseCells(appId) {
+  const { AdminWebsocket } = await loadHcClient();
+  const admin = await AdminWebsocket.connect({
+    url: new URL(`ws://localhost:${ADMIN_PORT}`),
+    wsClientOptions: { origin: 'valichord-node' },
+    defaultTimeout: 60_000,
+  });
+  try {
+    const apps    = await admin.listApps({});
+    const appInfo = apps.find(a => a.installed_app_id === appId);
+    if (!appInfo) throw new Error(`App '${appId}' not installed in conductor`);
+    for (const cells of Object.values(appInfo.cell_info)) {
+      for (const cell of cells) {
+        const cellId = cell.value?.cell_id;
+        if (cellId) await admin.authorizeSigningCredentials(cellId);
+      }
+    }
+  } finally {
+    await admin.client.close();
+  }
+}
+
+// Concurrent first requests share one attempt; a failed attempt is forgotten so
+// the next request tries again.
+function ensureCredentials(appId) {
+  _credentials ??= authoriseCells(appId).catch(err => { _credentials = null; throw err; });
+  return _credentials;
+}
+
 export async function withSession(fn) {
   const configPath = resolve(__dirname, 'app-config.json');
   if (!existsSync(configPath)) {
     throw new Error('app-config.json not found — run node-setup.mjs first');
   }
   const config = JSON.parse(readFileSync(configPath, 'utf8'));
-  const { AdminWebsocket, AppWebsocket } = await loadHcClient();
-
-  // Authorise signing credentials for all cells (required by Holochain 0.6.x).
-  const admin = await AdminWebsocket.connect({
-    url: new URL(`ws://localhost:${ADMIN_PORT}`),
-    wsClientOptions: { origin: 'valichord-node' },
-    defaultTimeout: 60_000,
-  });
-  const apps    = await admin.listApps({});
-  const appInfo = apps.find(a => a.installed_app_id === config.appId);
-  if (!appInfo) throw new Error(`App '${config.appId}' not installed in conductor`);
-  for (const cells of Object.values(appInfo.cell_info)) {
-    for (const cell of cells) {
-      const cellId = cell.value?.cell_id;
-      if (cellId) await admin.authorizeSigningCredentials(cellId);
-    }
-  }
-  await admin.client.close();
+  const { AppWebsocket } = await loadHcClient();
+  await ensureCredentials(config.appId);
 
   const appWs = await AppWebsocket.connect({
     url: new URL(`ws://localhost:${APP_PORT}`),
@@ -156,10 +176,75 @@ export async function withSession(fn) {
     appWs.callZome({ role_name, zome_name, fn_name, payload: deserialize(payload) })
          .then(serialize);
 
+  // How many other nodes this conductor can currently reach on the shared
+  // Attestation network.
+  const peerCount = async () => {
+    const appInfo = await appWs.appInfo();
+    const dnaHash = appInfo?.cell_info?.attestation?.[0]?.value?.cell_id?.[0];
+    if (!dnaHash) throw new Error('attestation cell not found');
+    const infos = await appWs.agentInfo({ dna_hashes: [dnaHash] });
+    return countReachablePeers(infos, appInfo.agent_pub_key);
+  };
+
   try {
-    return await fn({ call });
+    return await fn({ call, peerCount });
   } finally {
     await appWs.client.close();
+  }
+}
+
+// ── Progress: what this node can see right now ────────────────────────────────
+// The round runner used to sleep for fixed times and hope data had arrived. It
+// now asks. Read-only.
+
+// Agent infos arrive as JSON strings wrapping a second JSON string. Tombstoned,
+// expired and unreachable (no url) agents do not count, nor does this node.
+export function countReachablePeers(infos, ownPubKey, nowMs = Date.now()) {
+  const own = ownPubKey ? Buffer.from(ownPubKey).subarray(3, 35).toString('hex') : null;
+  const seen = new Set();
+  for (const raw of infos ?? []) {
+    try {
+      const outer = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const info  = JSON.parse(outer.agentInfo);
+      if (info.isTombstone || !info.url) continue;
+      // expiresAt is in microseconds, sent as a string.
+      if (info.expiresAt && Number(info.expiresAt) / 1000 < nowMs) continue;
+      const agent = Buffer.from(info.agent, 'base64url').subarray(0, 32).toString('hex');
+      if (agent !== own) seen.add(agent);
+    } catch { /* unreadable entry: not a peer we can count */ }
+  }
+  return seen.size;
+}
+
+const PROGRESS_READS = {
+  request:      'get_validation_request_for_data_hash',
+  commitments:  'get_commitment_anchor_hashes',
+  attestations: 'get_attestations_for_request',
+};
+
+// GET /progress?what=peers | request | commitments | attestations [&hash=<b64>]
+// Returns { what, count }.
+export async function handleProgress(params, res) {
+  const what = params.get('what');
+  const hash = params.get('hash');
+  const fnName = Object.hasOwn(PROGRESS_READS, what ?? '') ? PROGRESS_READS[what] : null;
+  if (what !== 'peers' && (!fnName || !hash)) {
+    res.writeHead(400);
+    res.end(JSON.stringify({ error: 'Need what=peers, or what=request|commitments|attestations with hash' }));
+    return;
+  }
+  try {
+    const count = await withSession(async ({ call, peerCount }) => {
+      if (what === 'peers') return peerCount();
+      const out = await call('attestation', 'attestation_coordinator', fnName, externalHashFromB64(hash));
+      return Array.isArray(out) ? out.length : (out ? 1 : 0);
+    });
+    res.writeHead(200);
+    res.end(JSON.stringify({ what, count }));
+  } catch (err) {
+    console.error('[/progress]', err.message);
+    res.writeHead(502);
+    res.end(JSON.stringify({ error: err.message }));
   }
 }
 

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   numericMatch, parseCommittedInterval, buildNumericConvergence, executionAgreementNote,
-  validatorModelMetric, summariseValidators,
+  validatorModelMetric, summariseValidators, countReachablePeers,
 } from './node-lib.mjs';
 
 test('numericMatch ports Python match_value: coercion + inclusive bounds', () => {
@@ -104,4 +104,21 @@ test('the model label never enters numeric convergence', () => {
   const rows = buildNumericConvergence(researcher, atts);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].metric, 'slope');
+});
+
+test('countReachablePeers skips itself, tombstones, expired and unreachable agents', () => {
+  const now = 1_000_000;                       // ms
+  const key = (n) => Buffer.alloc(32, n);
+  const info = (n, extra = {}) => JSON.stringify({ agentInfo: JSON.stringify({
+    agent: key(n).toString('base64url'), url: 'http://relay/x', isTombstone: false,
+    expiresAt: String((now + 1000) * 1000), ...extra,
+  }) });
+  const own = Buffer.concat([Buffer.alloc(3), key(1), Buffer.alloc(4)]); // 39-byte HoloHash
+  const infos = [
+    info(1), info(2), info(2), info(3),
+    info(4, { isTombstone: true }), info(5, { url: null }),
+    info(6, { expiresAt: String((now - 1000) * 1000) }), 'not json',
+  ];
+  assert.equal(countReachablePeers(infos, own, now), 2);
+  assert.equal(countReachablePeers(undefined, own, now), 0);
 });

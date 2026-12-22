@@ -48,8 +48,11 @@ docker compose -f demo/docker-compose.yml -f demo/docker-compose.panel.yml up -d
 python3 demo/panel_round.py --study flawed
 ```
 
-Validators 4-9 listen on host ports 3005-3010. Commits are 30 s apart, so a round takes about
-5-6 minutes.
+Validators 4-9 listen on host ports 3005-3010. The runner does not
+pause for fixed times: each step waits until the next node can see the data it needs, by polling
+`GET /progress`. Nodes built from an older image have no `/progress`, and with those the runner
+keeps the old fixed pauses (about 6 minutes 20 seconds in total with nine validators), so
+rebuild the images (`up -d --build`) to get the faster round.
 
 ⚠️ **Oracle capacity is untested at this size.** The free Oracle instance is 1 OCPU / 6 GB, and
 the five-container stack used about 1.2 GB on 2026-12-19. Ten conductors on one core may be slow

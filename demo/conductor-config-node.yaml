@@ -37,6 +37,11 @@ network:
   # so it needs the explicit opt-in. Production/Oracle deployments that put a
   # real TLS relay in front of the bootstrap server should NOT set this.
   advanced:
+    # Ask the bootstrap server for new nodes at least every 30 s. The kitsune2
+    # default backs off to 5 minutes, which is how long a node that joined or
+    # restarted late could go unnoticed. Moss and Hearth use the same value.
+    coreBootstrap:
+      backoffMaxMs: 30000
     irohTransport:
       relayAllowPlainText: true
 db_sync_level: Off

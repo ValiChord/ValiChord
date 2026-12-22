@@ -9,6 +9,7 @@
  *
  * Endpoints:
  *   GET  /health                   — liveness probe (no auth)
+ *   GET  /progress                 — what this node can see (peers, commitments, …)
  *   POST /commit                   — profile + claim + receive_task + seal + extract nonce
  *   POST /reveal                   — submit_attestation (SHA-256 checked at reveal)
  *   POST /create-harmony-record    — check_and_create_harmony_record (governance DNA)
@@ -19,7 +20,7 @@
 import { createServer } from 'node:http';
 import {
   withSession, retryOnNetworkError, readBody, loadHcClient, externalHashFromB64,
-  checkNodeKey, capMap, validatorModelMetric,
+  checkNodeKey, capMap, validatorModelMetric, handleProgress,
 } from './node-lib.mjs';
 
 const PORT = parseInt(process.env.NODE_API_PORT || '3001', 10);
@@ -44,6 +45,13 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && url === '/health') {
     res.writeHead(200);
     res.end(JSON.stringify({ status: 'ok', role: 'validator' }));
+    return;
+  }
+
+  // ── GET /progress ───────────────────────────────────────────────────────────
+  // What this node can see right now; the runner polls it instead of sleeping.
+  if (req.method === 'GET' && url === '/progress') {
+    await handleProgress(parsedUrl.searchParams, res);
     return;
   }
 
@@ -150,15 +158,20 @@ const server = createServer(async (req, res) => {
           person_key:           null,
         });
 
-        // claim_study returns null if the ValidationRequest hasn't gossiped yet — retry.
-        // Inner retry handles transient network errors; outer loop handles gossip lag.
+        // Until the ValidationRequest arrives, claim_study returns null (link here,
+        // record not) or throws "No ValidationRequest found" (no link yet). Both mean
+        // "not yet", so both retry. Inner retry handles transient network errors.
         let claimed = null;
-        for (let attempt = 0; attempt < 12 && !claimed; attempt++) {
-          if (attempt > 0) await new Promise(r => setTimeout(r, 5000));
-          claimed = await retryOnNetworkError(
-            () => call('attestation', 'attestation_coordinator', 'claim_study', hashBytes),
-            'claim_study', 3, 3000,
-          );
+        for (let attempt = 0; attempt < 30 && !claimed; attempt++) {
+          if (attempt > 0) await new Promise(r => setTimeout(r, 2000));
+          try {
+            claimed = await retryOnNetworkError(
+              () => call('attestation', 'attestation_coordinator', 'claim_study', hashBytes),
+              'claim_study', 3, 3000,
+            );
+          } catch (err) {
+            if (!String(err?.message ?? err).includes('No ValidationRequest found')) throw err;
+          }
         }
         if (!claimed) throw new Error('claim_study: ValidationRequest not yet gossiped after 60s');
 
@@ -263,8 +276,8 @@ const server = createServer(async (req, res) => {
 
       // Retry until attestations have gossiped to this node (up to 60s).
       let harmonyRecordHash = null;
-      for (let attempt = 0; attempt < 12 && harmonyRecordHash === null; attempt++) {
-        if (attempt > 0) await new Promise(r => setTimeout(r, 5000));
+      for (let attempt = 0; attempt < 30 && harmonyRecordHash === null; attempt++) {
+        if (attempt > 0) await new Promise(r => setTimeout(r, 2000));
         const result = await withSession(async ({ call }) => {
           return call(
             'governance', 'governance_coordinator',
