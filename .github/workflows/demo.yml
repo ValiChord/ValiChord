@@ -99,4 +99,4 @@ jobs:
           node-version: '20'
 
       - name: Record-helper tests (JavaScript)
-        run: node --test demo/test_record_helpers.mjs
+        run: node --test demo/test_record_helpers.mjs demo/test_contest_check.mjs

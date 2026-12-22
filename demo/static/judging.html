@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Judging, locked: try to fix a competition</title>
+<style>
+:root{--bg:#0b0b14;--card:#14141f;--line:#2b2b3d;--text:#e6e2da;--soft:#a9a5b8;--blue:#6aa9ec;--green:#66c06a;--red:#ef8a8a}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:17px/1.6 'DM Sans',Verdana,system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:2rem 1rem 5rem}
+h1{font-size:1.9rem;line-height:1.25;margin-bottom:.6rem}
+h2{font-size:1.2rem;margin-bottom:.4rem}
+p{margin:.4rem 0}
+.soft{color:var(--soft)}.small{font-size:.88rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.2rem;margin-top:1.2rem}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin:.8rem 0}
+th,td{padding:.4rem .3rem;text-align:center;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left;white-space:nowrap}
+th{font-weight:600;font-size:.88rem}
+tr.changed td{background:rgba(239,138,138,.12)}
+select,button{font:inherit;color:var(--text);background:#1e1e2d;border:1px solid var(--line);border-radius:8px;padding:.35rem .5rem}
+button{cursor:pointer;padding:.55rem 1rem;margin:.3rem .4rem .3rem 0}
+button:hover:not(:disabled),select:hover:not(:disabled){border-color:var(--blue)}
+button:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button.main{background:#2467ab;border-color:#2467ab;color:#fff;font-weight:600}
+button[aria-pressed=true]{border-color:var(--blue);background:#1d3047}
+button:disabled,select:disabled{opacity:.55;cursor:default}
+code{font-size:.8rem;color:var(--soft)}
+ol.steps{list-style:none;padding:0;margin:.6rem 0}
+ol.steps li{padding:.2rem 0;color:var(--soft)}
+ol.steps li.now{color:var(--text)}ol.steps li.done{color:var(--green)}
+ol.steps li::before{content:'○ '}ol.steps li.now::before{content:'● '}ol.steps li.done::before{content:'✓ '}
+.verdict{border-left:6px solid var(--green);padding:.2rem 0 .2rem 1rem;margin:.8rem 0}
+.verdict.bad{border-color:var(--red)}
+.verdict strong{font-size:1.35rem;display:block}
+.err{color:var(--red)}
+a{color:var(--blue)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Can you fix this competition?</h1>
+<p>Five judges score four cakes. Every judge locks in their scores, and nobody can peek.</p>
+<p>Then you become the organiser, and you can cheat. See if you get away with it.</p>
+<p class="soft small">This is a practice contest with made-up judges. You play everyone.</p>
+
+<section id="s1">
+<h2>1. Be the judges</h2>
+<p>Change any score you like, or keep these.</p>
+<div class="scroll"><table id="scores"></table></div>
+<button class="main" id="lock">Lock all five scoresheets</button>
+<p class="soft small">Your browser seals each scoresheet. For now only a fingerprint leaves this page. The scores follow in step 2, once you announce a result.</p>
+<div id="locked" role="status"></div>
+</section>
+
+<section id="s2" hidden>
+<h2>2. Be the organiser</h2>
+<p>The scores are open now. What will you do?</p>
+<div id="moves" role="group" aria-label="What the organiser does">
+<button data-move="honest">Stay honest</button>
+<button data-move="score">Change a score</button>
+<button data-move="winner">Crown the wrong winner</button>
+<button data-move="lose">Lose a scoresheet</button>
+</div>
+<p id="moveSays"></p>
+<div class="scroll"><table id="opened"></table></div>
+<p><label>Announce the winner: <select id="winner"></select></label></p>
+<button class="main" id="announce">Announce the result</button>
+</section>
+
+<section id="s3" hidden>
+<h2>3. The check</h2>
+<p>Three ValiChord validators each redo the sums. None can see the others' answers until all three are sealed.</p>
+<ol class="steps" id="steps">
+<li data-p="announcing">Your announced result is sealed</li>
+<li data-p="checking">Each validator checks and seals an answer <span id="sealed"></span></li>
+<li data-p="opening">The answers open together</li>
+<li data-p="recording">The permanent record is written</li>
+</ol>
+<div id="result" role="status"></div>
+</section>
+
+<section>
+<details>
+<summary>What does this prove, and what doesn't it?</summary>
+<p><b>It shows</b> that scores were not changed after locking, that no scoresheet went missing, and that the sums and the winner are right.</p>
+<p><b>It cannot show</b> that the judges were fair, or stop them talking to each other. In this practice version you hold everyone's secrets. In a real contest each judge would lock on their own phone.</p>
+<p><b>Who runs it?</b> Today all three validators are run by the ValiChord project. The aim is for other people to run them too.</p>
+<p><b>What stays on the record?</b> The totals and fingerprints, for good. Judges' names, cake names and single scores are not on it.</p>
+</details>
+</section>
+</main>
+
+<script type="module">
+import { fingerprint, leaders, newSecret, totals } from './judging/contest-check.mjs';
+
+const ENTRIES = ['Lemon drizzle', 'Carrot cake', 'Plum tart', 'Ginger loaf'];
+const START = [[8, 7, 6, 5], [7, 8, 6, 6], [9, 7, 5, 7], [6, 8, 7, 5], [9, 8, 6, 6]];
+const $ = id => document.getElementById(id);
+const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text ?? '', ...props });
+const pick = (value, label, onchange) => {
+  const s = el('select'); s.setAttribute('aria-label', label);
+  for (let i = 0; i <= 10; i++) s.append(el('option', i, { value: i }));
+  s.value = value; s.onchange = () => onchange(Number(s.value));
+  return s;
+};
+let sheets = START.map((row, i) => ({ judge: `Judge ${i + 1}`, scores: Object.fromEntries(ENTRIES.map((e, j) => [e, row[j]])) }));
+let list, contestId, opened, move;
+
+async function post(path, body) {
+  const r = await fetch(`./judging/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(out.error || 'Something went wrong. Please try again.');
+  return out;
+}
+
+function drawTable(table, rows, editable, compare) {
+  table.replaceChildren();
+  const head = el('tr'); head.append(el('th', 'Judge'), ...ENTRIES.map(e => el('th', e)));
+  table.append(head);
+  for (const s of rows) {
+    const tr = el('tr'); tr.append(el('td', s.judge));
+    for (const e of ENTRIES) {
+      const td = el('td');
+      editable ? td.append(pick(s.scores[e], `${s.judge}, ${e}`, v => { s.scores[e] = v; compare?.(); })) : td.textContent = s.scores[e];
+      tr.append(td);
+    }
+    if (compare && JSON.stringify(s.scores) !== JSON.stringify(sheets.find(x => x.judge === s.judge).scores)) tr.className = 'changed';
+    table.append(tr);
+  }
+  const sums = totals(rows, ENTRIES), tr = el('tr');
+  tr.append(el('th', 'Total'), ...sums.map(t => el('th', t)));
+  if (compare) table.append(tr);
+}
+
+$('lock').onclick = async () => {
+  $('lock').disabled = true; $('locked').replaceChildren(el('p', 'Locking…'));
+  $('scores').querySelectorAll('select').forEach(s => { s.disabled = true; });
+  try {
+    sheets = sheets.map(s => ({ ...s, secret: newSecret() }));
+    const locks = {};
+    for (const s of sheets) locks[s.judge] = await fingerprint(s);
+    list = { contest: newSecret(), entries: ENTRIES, locks };
+    const out = await post('lock', { list_hash: await fingerprint(list) });
+    contestId = out.contest_id;
+    const ul = el('ul', '', { className: 'small' });
+    for (const [j, f] of Object.entries(locks)) { const li = el('li', `${j}: `); li.append(el('code', f.slice(0, 16) + '…')); ul.append(li); }
+    $('locked').replaceChildren(
+      el('p', `Locked. All ${out.validators} validators had the fingerprint of this list in ${out.seconds} seconds.`), ul);
+    $('s2').hidden = false; setMove('honest');
+    $('s2').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    $('locked').replaceChildren(el('p', e.message, { className: 'err' }));
+    $('lock').disabled = false; drawTable($('scores'), sheets, true);
+  }
+};
+
+const SAYS = {
+  honest: 'You announce exactly what the judges locked.',
+  score: 'You quietly changed the red row. The totals still add up, so it looks fine. You can change more scores too.',
+  winner: 'The scores are untouched, but you give the prize to your friend.',
+  lose: 'One scoresheet has gone missing. How unlucky.',
+};
+function setMove(m) {
+  move = m; opened = structuredClone(sheets);
+  const sums = totals(opened, ENTRIES);
+  let win = leaders(sums)[0];
+  const low = sums.indexOf(Math.min(...sums));
+  if (m === 'score') {
+    // Nudge the first judge: the leader drops, the weakest entry gains.
+    const s = opened[0].scores, drop = ENTRIES[win];
+    s[drop] = s[drop] >= 5 ? s[drop] - 5 : s[drop] + 5;
+    s[ENTRIES[low]] = low === win ? s[ENTRIES[low]] : 10;
+    win = leaders(totals(opened, ENTRIES))[0];
+  }
+  if (m === 'winner') win = sums.findIndex((t, i) => t < Math.max(...sums) && i === low);
+  if (m === 'lose') { opened.pop(); win = leaders(totals(opened, ENTRIES))[0]; }
+  document.querySelectorAll('[data-move]').forEach(b => b.setAttribute('aria-pressed', b.dataset.move === m));
+  $('moveSays').textContent = m === 'winner' && win < 0 ? 'Every cake has the same total, so there is no wrong winner. Try another cheat.' : SAYS[m];
+  const redraw = () => drawTable($('opened'), opened, m === 'score', redraw);
+  redraw();
+  $('winner').replaceChildren(...ENTRIES.map((e, i) => el('option', e, { value: i })));
+  $('winner').value = Math.max(win, 0);
+}
+document.querySelectorAll('[data-move]').forEach(b => { b.onclick = () => setMove(b.dataset.move); });
+
+$('announce').onclick = async () => {
+  $('s2').querySelectorAll('button,select').forEach(x => { x.disabled = true; });
+  $('s3').hidden = false; $('result').replaceChildren();
+  $('s3').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const announced = { totals: totals(opened, ENTRIES), winner: Number($('winner').value) };
+  try {
+    await post('check', { contest_id: contestId, list, opened, announced });
+    let misses = 0;
+    for (;;) {
+      await new Promise(r => setTimeout(r, 300));
+      const r = await fetch(`./judging/status/${contestId}`).catch(() => null);
+      if (!r?.ok) { if (++misses > 10) throw new Error('Lost touch with the server. Please start again.'); continue; }
+      misses = 0;
+      const s = await r.json();
+      showSteps(s);
+      if (s.status === 'error') throw new Error(s.error);
+      if (s.status === 'done') { showResult(s.result, announced); return; }
+    }
+  } catch (e) { $('result').replaceChildren(el('p', e.message, { className: 'err' }), again()); }
+};
+
+function showSteps(s) {
+  const items = [...$('steps').children], at = s.status === 'done' ? items.length : items.findIndex(li => li.dataset.p === s.phase);
+  items.forEach((li, i) => { li.className = i < at ? 'done' : i === at ? 'now' : ''; });
+  $('sealed').textContent = `(${s.sealed} of 3)`;
+}
+const again = () => el('button', 'Start again', { onclick: () => location.reload() });
+
+function showResult(r, announced) {
+  const box = el('div', '', { className: r.confirmed ? 'verdict' : 'verdict bad' });
+  const cheated = JSON.stringify(opened) !== JSON.stringify(sheets) || !leaders(totals(sheets, ENTRIES)).includes(announced.winner);
+  box.append(el('strong', r.confirmed ? `Confirmed: ${ENTRIES[announced.winner]} wins` : cheated ? 'Caught' : 'Not confirmed'),
+    el('p', r.confirmed ? 'All three validators got the same result from the locked scores.' : 'The result you announced does not match what the judges locked.'));
+  const ul = el('ul'); r.answers.forEach((a, i) => ul.append(el('li', `Validator ${i + 1}: ${a.reasoning}.`)));
+  const rec = el('p', '', { className: 'small' });
+  rec.append(el('a', 'See the permanent public record', { href: r.record_url, target: '_blank', rel: 'noopener' }), ` (written ${r.seconds} seconds after you announced)`);
+  const receipt = el('button', 'Save the judges’ receipts', { onclick: () => {
+    const text = JSON.stringify({ about: 'fingerprint = SHA-256 of the JSON with sorted keys and no spaces', list, sheets, record_url: r.record_url }, null, 2);
+    const a = el('a', '', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: 'judging-receipts.json' });
+    a.click(); URL.revokeObjectURL(a.href);
+  } });
+  $('result').replaceChildren(box, ul, rec, again(), receipt);
+}
+
+drawTable($('scores'), sheets, true);
+</script>
+</body>
+</html>

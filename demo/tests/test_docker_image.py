@@ -10,7 +10,7 @@ DEMO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 
 def _copied():
     with open(os.path.join(DEMO, "Dockerfile"), encoding="utf-8") as f:
-        return set(re.findall(r"demo/([\w.]+\.(?:py|json))", f.read()))
+        return set(re.findall(r"demo/([\w.-]+\.(?:py|json|mjs))", f.read()))
 
 
 def _local_imports(name):
@@ -36,5 +36,5 @@ def test_every_module_app_reaches_is_in_the_image():
     assert seen - _copied() == set()
 
 
-def test_panel_list_is_in_the_image():
-    assert "panel_models.json" in _copied()
+def test_files_the_site_reads_are_in_the_image():
+    assert {"panel_models.json", "contest-check.mjs"} <= _copied()
