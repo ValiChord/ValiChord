@@ -186,6 +186,38 @@ This runs against the live Oracle nodes — no local Docker setup needed. The Yo
 
 ---
 
+## The no-key free panel (off by default)
+
+With this on, a visitor needs no key or account. Several free AI models, reached through OpenRouter,
+judge the claim against evidence the visitor pastes. Code: `demo/free_panel.py`. The own-key version
+stays available from a link on the page.
+
+It is off unless **both** of these are set on the Render service:
+
+| Setting | Value |
+|---|---|
+| `VALICHORD_FREE_PANEL` | `1` |
+| `OPENROUTER_API_KEY` | the OpenRouter key. Add it in Render's own settings page, never in this repository |
+
+Optional: `VALICHORD_PANEL_VALIDATOR_URLS`, a comma-separated list of validator nodes. The number of
+addresses is the size of the panel. Without it, the three nodes above are used. Every address must be
+reachable from the internet, and no node may be restarted during a round.
+
+Limits to know about:
+
+- **The daily allowance is shared by all visitors.** An OpenRouter account that has never bought
+  credit gets 50 free requests a day, so about 5 checks with nine models or 16 with three. The page
+  shows what is left. It resets at midnight UTC.
+- **Free models are often busy.** In local test rounds on 22 December 2026, about half of a nine-model
+  panel answered. The others are recorded as "no answer". If half or more are silent, the round is not
+  submitted.
+- **No Gemini.** Its free tier may not be used in an app offered to people in the UK, EEA or
+  Switzerland.
+- **What becomes public:** verdicts, confidence, model names and fingerprints. The claim, evidence,
+  answer and reasons do not. The visitor can save a receipt that shows what the fingerprints stand for.
+  (The own-key version still publishes the first 500 characters of the visitor's answer.)
+- The panel size is a demo choice. It is not a derived number.
+
 ## Deploying to Render
 
 1. Connect `ValiChord/ValiChord` to Render

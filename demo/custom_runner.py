@@ -117,10 +117,15 @@ def _commit_verdict(idx, validator_url, external_hash_b64, verdict, discipline, 
     Shared by the hosted CMA path and the local-model path so the two cannot
     drift in what they actually write to the DHT.
     """
+    # "NotReproduced" is this demo's wording; the protocol's name is
+    # FailedToReproduce. The node records any name it does not know as
+    # UnableToAssess, so a refutation used to reach the permanent record as
+    # "could not judge".
+    outcome = {"NotReproduced": "FailedToReproduce"}.get(verdict["outcome"], verdict["outcome"])
     commit_payload = {
         "external_hash_b64": external_hash_b64,
         "verdict": {
-            "outcome":    verdict["outcome"],
+            "outcome":    outcome,
             "confidence": verdict["confidence"],
             "reasoning":  verdict["reasoning"][:300],
         },

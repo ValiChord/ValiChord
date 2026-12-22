@@ -270,7 +270,7 @@ from memory."""
 
 _VALIDATOR_TEMPLATE = """{system}
 
-You are Validator {idx} of 3, working independently. You cannot see the other
+You are Validator {idx} of {n}, working independently. You cannot see the other
 validators' conclusions.
 
 CLAIM TO EVALUATE:
@@ -300,6 +300,7 @@ def run_local_claim_validator(idx: int, claim: str, sources: list, cfg: "LocalCo
     prompt = _VALIDATOR_TEMPLATE.format(
         system=VALIDATOR_SOURCES_SYSTEM,
         idx=idx,
+        n=3,
         claim=claim,
         sources=render_sources(sources) if sources else "(no sources were supplied)",
     )

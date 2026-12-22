@@ -4,7 +4,9 @@ WORKDIR /app
 COPY demo/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY demo/app.py demo/demo_runner.py demo/custom_runner.py demo/ai_validator_cma.py demo/agreement.py /app/demo/
+# Every module app.py reaches must be listed here: test_docker_image.py checks it.
+COPY demo/app.py demo/demo_runner.py demo/custom_runner.py demo/ai_validator_cma.py demo/agreement.py \
+     demo/local_mode.py demo/free_panel.py demo/ai_validator.py demo/oetp_bridge.py demo/panel_models.json /app/demo/
 COPY demo/synthetic_study/ /app/demo/synthetic_study/
 COPY demo/static/ /app/demo/static/
 
