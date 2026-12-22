@@ -150,10 +150,10 @@ def test_invented_quote_is_marked():
 
 
 def test_headlines():
-    f, r, u = "FailedToReproduce", "Reproduced", "UnableToAssess"
-    assert fp.headline([f, f, f], f) == "Not supported, say all 3 AIs (the same as your sealed answer)"
-    assert "2 of the 2 AIs that answered; 1 gave no answer" in fp.headline([f, f, u], r)
-    assert "split" in fp.headline([f, r, u], r)
+    f, r = "FailedToReproduce", "Reproduced"
+    assert fp.headline([f, f, f], f) == "Not supported, say all 3 AIs that answered (the same as your sealed answer)"
+    assert "2 of the 3 AIs that answered (different" in fp.headline([f, f, r], r)
+    assert "split" in fp.headline([f, r], r)
 
 
 # ── the round ─────────────────────────────────────────────────────────────────
@@ -210,6 +210,20 @@ def test_receipt_reproduces_the_published_fingerprints(monkeypatch):
     assert fp.fingerprint(r["salt"], r["your_verdict"], r["your_answer"]) == published
     commit = next(p for u, p in posts if u.endswith("/commit"))
     assert fp.fingerprint(r["salt"], r["reasons"][0]["reasoning"]) in commit["verdict"]["reasoning"]
+
+
+def test_silent_models_take_no_seat_and_the_record_says_so(monkeypatch):
+    monkeypatch.setenv("VALICHORD_PANEL_VALIDATOR_URLS", ",".join(f"http://n{i}" for i in range(9)))
+    asked = [_v("UnableToAssess")] * 5 + [_v("FailedToReproduce")] * 4
+    posts, job = _run(monkeypatch, asked)
+    fp.finish("SECRETCLAIM", "SECRETANSWER", "NotSupported", job)
+    request = next(p for u, p in posts if u.endswith("/submit-request"))
+    assert request["num_validators_required"] == 4
+    assert "4 of 9" in request["discipline"]["content"]
+    assert sum(u.endswith("/commit") for u, _ in posts) == 4
+    r = job["result"]
+    assert (r["validator_count"], r["models_asked"], len(r["models_silent"])) == (4, 9, 5)
+    assert r["outcome"] == "FailedToReproduce"
 
 
 def test_round_is_not_submitted_when_most_models_failed(monkeypatch):

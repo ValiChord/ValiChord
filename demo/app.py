@@ -223,6 +223,8 @@ def custom_result(job_id):
     return jsonify({
         "phase":               job["phase"],
         "validators_committed": job["validators_committed"],
+        "models_asked":        job.get("models_asked"),
+        "models_answered":     job.get("models_answered"),
         "status":              job["status"],
         "result":              job["result"],
         "error":               job["error"],
@@ -484,7 +486,7 @@ details[open]>summary::after{transform:rotate(90deg)}
   </div>
 
   <div id="freeWrap" style="display:none">
-    <p class="key-note"><strong id="freeLeft">No key or account needed.</strong> <span id="freePanelNote"></span> Free models are shared with many other people, so some may be busy and the number of checks per day is limited.</p>
+    <p class="key-note"><strong id="freeLeft">No key or account needed.</strong> <span id="freePanelNote"></span></p>
     <p class="key-note">⚠️ Do not paste anything private. Your text is sent to outside AI services, which may keep it or train on it. The permanent public record holds only the verdicts, the model names and fingerprints, not your text.</p>
   </div>
 
@@ -504,6 +506,7 @@ details[open]>summary::after{transform:rotate(90deg)}
   <div class="commit-row done" id="researcherCommitRow">
     <span class="vdot done"></span> Your answer sealed on DHT
   </div>
+  <p class="key-note" id="answeredNote" style="display:none"></p>
   <div id="validatorRows"></div>
   <p class="reveal-prompt" id="revealPrompt" style="display:none">All validators have committed. No one can change their verdict now.<br>Click below to unseal your answer.</p>
   <button class="btn" id="revealBtn" disabled onclick="triggerReveal()">Reveal my answer</button>
@@ -568,7 +571,8 @@ const VALICHORD_FREE=__VALICHORD_FREE__;
 // 'free' = no-key panel, 'key' = the visitor's own Anthropic key, 'local' = this machine.
 let MODE=VALICHORD_LOCAL?'local':(VALICHORD_FREE?'free':'key');
 const usesSources=()=>MODE!=='key';
-const panelSize=()=>MODE==='free'?__PANEL_SIZE__:3;
+let seated=0; // no-key panel: how many models answered, once that is settled
+const panelSize=()=>MODE==='free'?(seated||__PANEL_SIZE__):3;
 const maxPollMs=()=>(MODE==='free'?15:8)*60*1000;
 const show=(id,on)=>{document.getElementById(id).style.display=on?'block':'none';};
 
@@ -580,9 +584,9 @@ function applyMode(){
   show('keyWrap',!free);show('freeWrap',free);show('sourcesWrap',free);show('verdictWrap',free);
   const hero=document.getElementById('heroLead'),intro=document.getElementById('cardIntro');
   if(free){
-    hero.innerHTML=`ValiChord asks one question: <em>can independent parties reach the same reading of the same evidence — without anyone being able to change their answer after seeing others’?</em> State a claim, paste the evidence, seal your answer, and ${n} different AI models judge it blind. The reveal is yours to trigger.`;
-    intro.textContent=`Or write your own. Enter a claim and the evidence it should be judged against. Your answer is sealed before the ${n} AI models begin. They cannot see it, and they cannot see each other’s.`;
-    document.getElementById('freePanelNote').textContent=`${n} different free AI models judge your claim against the evidence you paste, and nothing else.`;
+    hero.innerHTML=`ValiChord asks one question: <em>can independent parties reach the same reading of the same evidence — without anyone being able to change their answer after seeing others’?</em> State a claim, paste the evidence, seal your answer, and up to ${n} different AI models judge it blind. The reveal is yours to trigger.`;
+    intro.textContent=`Or write your own. Enter a claim and the evidence it should be judged against. Your answer is sealed before the AI models begin. They cannot see it, and they cannot see each other’s.`;
+    document.getElementById('freePanelNote').textContent=`We ask ${n} different free AI models to judge your claim, using only the evidence you paste. We don't expect all ${n} to reply: these are free services shared with many other people, and some may be busy. We wait up to 45 seconds, then go ahead with the ones that answered, and we always tell you how many that was.`;
   }else{hero.innerHTML=KEY_HERO;intro.innerHTML=KEY_INTRO;}
   const sw=document.getElementById('modeSwitch');
   sw.style.display='inline-block';
@@ -707,6 +711,7 @@ function startCustomDemo(){
   const pc=document.getElementById('customProgressCard');
   pc.style.display='block';
   document.getElementById('customResultArea').innerHTML='';
+  seated=0;show('answeredNote',false);show('validatorRows',MODE!=='free');
   setCustomDots(0);
   document.getElementById('revealPrompt').style.display='none';
   const rb=document.getElementById('revealBtn');
@@ -742,6 +747,15 @@ function pollCustom(id){
     return;
   }
   fetch('/demo/custom/result/'+id).then(r=>r.json()).then(j=>{
+    if(j.models_asked&&j.status==='running'){
+      const asking=j.phase==='asking';
+      if(!asking)seated=j.models_answered;
+      show('answeredNote',true);
+      document.getElementById('answeredNote').textContent=asking
+        ?`${j.models_answered} of ${j.models_asked} AI models have answered so far. We wait up to 45 seconds.`
+        :`${j.models_answered} of ${j.models_asked} AI models answered.`+(j.models_answered<j.models_asked?' The others were busy or too slow, so we carry on without them.':'');
+    }
+    show('validatorRows',j.phase!=='asking');
     setCustomDots(j.validators_committed||0);
     if(j.phase==='awaiting_reveal'){clearInterval(customPoll);enableRevealBtn();}
     else if(j.phase==='revealing'){}
@@ -765,7 +779,6 @@ function setCustomDots(count){
   for(let i=1;i<=n;i++){
     const dot=document.getElementById('cv'+i),row=document.getElementById('v'+i+'row'),lbl=document.getElementById('v'+i+'label');
     if(i<=count){dot.className='vdot done';row.className='commit-row done';lbl.textContent=labels[i-1]+' committed ✓';}
-    else if(MODE==='free'&&count===0){dot.className='vdot active';row.className='commit-row';lbl.textContent=labels[i-1]+' judging…';}
     else if(i===count+1){dot.className='vdot active';row.className='commit-row';lbl.textContent=labels[i-1]+(MODE==='free'?' sealing…':' researching…');}
     else{dot.className='vdot';row.className='commit-row';lbl.textContent=labels[i-1]+' waiting…';}
   }
@@ -810,7 +823,7 @@ function showCustomResult(r){
   const outcomeLabel=OUTCOME_LABEL[r.outcome]||esc(r.outcome);
   document.getElementById('customResultArea').innerHTML=`<div class="result-box">
     <div class="outcome">${r.headline?esc(r.headline):outcomeLabel+' — '+esc(r.agreement_level)}</div>
-    <div class="detail">${r.receipt?(r.validator_verdicts||[]).filter(v=>v.outcome!=='No answer').length+' of '+esc(r.validator_count)+' AIs answered':esc(r.validator_count)+'/'+panelSize()+' validators'} · your hypothesis</div>
+    <div class="detail">${r.receipt?esc(r.validator_count)+' of '+esc(r.models_asked)+' AI models answered'+((r.models_silent||[]).length?'. Busy or too slow this time: '+r.models_silent.map(esc).join(', '):''):esc(r.validator_count)+'/'+panelSize()+' validators'} · your hypothesis</div>
     ${r.comparison_summary?`<div class="comparison-summary">${esc(r.comparison_summary)}</div>`:''}
     <div class="researcher-reveal"><strong>Your sealed answer (revealed now)</strong>${esc(r.researcher_answer||'')}</div>
     <div class="verdicts">${rows}</div>

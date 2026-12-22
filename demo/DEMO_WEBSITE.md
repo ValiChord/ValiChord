@@ -208,9 +208,10 @@ Limits to know about:
 - **The daily allowance is shared by all visitors.** An OpenRouter account that has never bought
   credit gets 50 free requests a day, so about 5 checks with nine models or 16 with three. The page
   shows what is left. It resets at midnight UTC.
-- **Free models are often busy.** In local test rounds on 22 December 2026, about half of a nine-model
-  panel answered. The others are recorded as "no answer". If half or more are silent, the round is not
-  submitted.
+- **Free models are often busy.** In local test rounds on 22 December 2026, 5 of 9 answered each time.
+  The site waits up to 45 seconds, then goes ahead with the models that answered. Only those take part
+  in the round; the page and the public record both say how many answered out of how many were asked.
+  With fewer than three answers the round is not submitted.
 - **No Gemini.** Its free tier may not be used in an app offered to people in the UK, EEA or
   Switzerland.
 - **What becomes public:** verdicts, confidence, model names and fingerprints. The claim, evidence,

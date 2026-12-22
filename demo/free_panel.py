@@ -21,8 +21,11 @@ How it differs from the visitor's-own-key path
   account that has never bought credit). A model that fails is replaced by the
   next reserve. When the reserves run out, a model that said "busy" (HTTP 429) is
   asked again until the deadline: busy replies did not count against the allowance
-  when measured on 2026-12-22 (about 20 requests sent, 11 counted). A seat with no
-  answer commits UnableToAssess.
+  when measured on 2026-12-22 (about 20 requests sent, 11 counted).
+* Only models that answered take part in the round. A busy model has not judged
+  anything, and recording it as UnableToAssess would let silence outvote real
+  verdicts. The page and the public record both say how many answered out of how
+  many were asked.
 """
 from __future__ import annotations
 
@@ -52,7 +55,8 @@ PANEL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel_mod
 
 MODEL_TIMEOUT_S = 60     # silence from one model
 BUSY_PAUSE_S = 20
-PANEL_DEADLINE_S = 75   # the whole panel: a slow model must not hold up the other seats
+PANEL_DEADLINE_S = 45   # the whole panel; every answer that came in tests came within 32 s
+MIN_ANSWERS = 3         # fewer than this and the round is not submitted
 AT_ONCE = 4             # node calls in flight together; the Oracle server has one core
 REVEAL_WINDOW_S = 600   # how long a finished panel waits for the visitor to click Reveal
 MAX_CLAIM, MAX_ANSWER, MAX_SOURCES = 1500, 2000, 12000
@@ -170,7 +174,8 @@ def no_answer(entry: dict) -> dict:
             "model": f"{entry['label']} (no answer)"}
 
 
-def ask_panel(claim: str, sources: list, n: int, ask=ask_model, deadline=PANEL_DEADLINE_S) -> list:
+def ask_panel(claim: str, sources: list, n: int, ask=ask_model, deadline=PANEL_DEADLINE_S,
+              on_answer=lambda: None) -> list:
     """n verdicts, asked at the same time. No two seats ever hold the same model."""
     seats, reserves = panel(n)
     lock = threading.Lock()
@@ -188,6 +193,7 @@ def ask_panel(claim: str, sources: list, n: int, ask=ask_model, deadline=PANEL_D
             try:
                 verdict = {**read_verdict(ask(entry, prompt), sources), "model": entry["label"]}
                 log.warning("free panel: %s answered in %.0fs", entry["label"], time.monotonic() - began)
+                on_answer()
                 return verdict
             except Exception as e:  # noqa: BLE001 - any failure moves to a reserve
                 why = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
@@ -230,23 +236,35 @@ def start(claim: str, user_answer: str, user_verdict: str, sources_raw: str, job
     salt = secrets.token_hex(16)
     answer_fp = fingerprint(salt, user_verdict, user_answer)
     study_fp = fingerprint(salt, claim, answer_fp, local_mode.sources_digest(sources))
-    discipline = {"type": "Other", "content": "Claim check (web demo)"}
     metrics = [{"metric_name": "sealed_answer_sha256", "produced_value": answer_fp,
                 "expected_value": "see_receipt", "within_tolerance": True}]
 
     ext = _node_post(f"{RESEARCHER_URL}/lock-result",
                      {"data_hash_hex": study_fp, "metrics": metrics})["external_hash_b64"]
-    job.update(external_hash_b64=ext, metrics=metrics, phase="committing", _salt=salt,
+    job.update(external_hash_b64=ext, metrics=metrics, phase="asking", _salt=salt,
+               models_asked=n, models_answered=0,
                sources=[{"index": s["index"], "sha256": s["sha256"]} for s in sources])
 
-    verdicts = ask_panel(claim, sources, n)
-    if sum(v["outcome"] != "UnableToAssess" for v in verdicts) * 2 <= n:
+    counted = threading.Lock()
+
+    def add_one(key):
+        with counted:
+            job[key] = job.get(key, 0) + 1
+
+    asked = ask_panel(claim, sources, n, on_answer=lambda: add_one("models_answered"))
+    verdicts = [v for v in asked if v["outcome"] != "UnableToAssess"]
+    k = len(verdicts)
+    job.update(models_answered=k, _silent=[v["model"] for v in asked if v["outcome"] == "UnableToAssess"])
+    if k < min(MIN_ANSWERS, n):
         raise RuntimeError("Too few of the free AI models answered just now. They are shared with "
                            "many other people and are often busy. Please try again later.")
+    urls = urls[:k]
+    job["phase"] = "committing"
+    discipline = {"type": "Other",
+                  "content": f"Claim check (web demo): {k} of {n} AI models asked gave an answer"}
 
     _node_post(f"{RESEARCHER_URL}/submit-request", {
-        "external_hash_b64": ext, "discipline": discipline, "num_validators_required": n})
-    counted = threading.Lock()
+        "external_hash_b64": ext, "discipline": discipline, "num_validators_required": k})
 
     def commit(url, v):
         _wait_until_seen(url, "request", 1, ext, old_pause=30)
@@ -259,15 +277,14 @@ def start(claim: str, user_answer: str, user_verdict: str, sources_raw: str, job
                         "reasoning": "Written reasons are kept off the public record. sha256: "
                                      + fingerprint(salt, v["reasoning"])},
         })
-        with counted:
-            job["validators_committed"] = job.get("validators_committed", 0) + 1
+        add_one("validators_committed")
 
     # The validator that completes the set opens the reveal phase, and checks only
     # once whether it is the last. So all but one can go in together; the last must
     # see every other commitment first, or the round is stuck for good.
     with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
         list(pool.map(commit, urls[:-1], verdicts[:-1]))
-    _wait_until_seen(urls[-1], "commitments", n - 1, ext, old_pause=30)
+    _wait_until_seen(urls[-1], "commitments", k - 1, ext, old_pause=30)
     commit(urls[-1], verdicts[-1])
     job["verdicts"] = verdicts
     job["_reveal_by"] = time.time() + REVEAL_WINDOW_S
@@ -275,20 +292,17 @@ def start(claim: str, user_answer: str, user_verdict: str, sources_raw: str, job
 
 
 def headline(outcomes: list, user_outcome: str) -> str:
-    total = len(outcomes)
-    answered = [o for o in outcomes if o != "UnableToAssess"]
-    (top, count), *rest = Counter(answered).most_common()
-    silent = total - len(answered)
-    tail = f"; {silent} gave no answer" if silent else ""
+    (top, count), *rest = Counter(outcomes).most_common()
     if rest and rest[0][1] == count:
-        return f"No single verdict: the AIs that answered were split{tail}"
-    who = f"all {count} AIs" if count == total else f"{count} of the {len(answered)} AIs that answered"
+        return "No single verdict: the AIs that answered were split"
+    who = f"all {count} AIs that answered" if not rest else f"{count} of the {len(outcomes)} AIs that answered"
     match = "the same as your sealed answer" if top == user_outcome else "different from your sealed answer"
-    return f"{PLAIN[top]}, say {who}{tail} ({match})"
+    return f"{PLAIN[top]}, say {who} ({match})"
 
 
 def finish(claim: str, user_answer: str, user_verdict: str, job: dict) -> None:
-    urls, ext, verdicts = validator_urls(), job["external_hash_b64"], job["verdicts"]
+    ext, verdicts = job["external_hash_b64"], job["verdicts"]
+    urls = validator_urls()[:len(verdicts)]
     job["phase"] = "revealing"
     phase_url = f"{RESEARCHER_URL}/phase?hash={urllib.parse.quote(ext)}"
     for _ in range(240):
@@ -316,6 +330,8 @@ def finish(claim: str, user_answer: str, user_verdict: str, job: dict) -> None:
         "comparison_summary":  "",
         "researcher_answer":   f"{PLAIN[USER_VERDICTS[user_verdict]]}. {user_answer}",
         "validator_count":     len(verdicts),
+        "models_asked":        job["models_asked"],
+        "models_silent":       [m.replace(" (no answer)", "") for m in job["_silent"]],
         "record_url":          f"{RESEARCHER_URL}/record?hash={urllib.parse.quote(ext)}",
         "sources":             job["sources"],
         "validator_verdicts":  [{"validator": i + 1, **v, "outcome": PLAIN[v["outcome"]]}
