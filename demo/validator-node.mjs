@@ -19,7 +19,7 @@
 
 import { createServer } from 'node:http';
 import {
-  withSession, retryOnNetworkError, retryUntilArrived, isNotYetArrived, readBody, loadHcClient, externalHashFromB64,
+  withSession, retryOnNetworkError, retryUntilArrived, isNotYetArrived, ensureSealAnnounced, readBody, loadHcClient, externalHashFromB64,
   checkNodeKey, capMap, validatorModelMetric, handleProgress,
 } from './node-lib.mjs';
 import { checkContest } from './contest-check.mjs';
@@ -217,6 +217,8 @@ const server = createServer(async (req, res) => {
         if (!privB64) throw new Error('ValidatorPrivateAttestation entry bytes not found');
         const privateAttestation = msgpackDecode(Buffer.from(privB64, 'base64'));
         nonce = privateAttestation.nonce;
+
+        await ensureSealAnnounced(call, { request_ref: hashBytes, commitment_hash: privateAttestation.commitment_hash });
       });
 
       tasks.set(body.external_hash_b64, { taskHash: taskHashSerialized, nonce, va });
