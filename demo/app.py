@@ -45,13 +45,19 @@ def _local_config():
         return _local_cfg
 
 
+def _free_panel():
+    """The no-key panel module when this deployment has opted in, else None."""
+    import free_panel
+    return free_panel if free_panel.enabled() else None
+
+
 def _scrub_job_secrets(job: dict) -> None:
     """Drop the user's API key and raw inputs once a run reaches a terminal state.
 
     The public /demo page promises the key is "used only for this run, never
     stored" — that must include process memory after the run finishes.
     """
-    for field in ("_api_key", "_claim", "_user_answer", "_sources"):
+    for field in ("_api_key", "_claim", "_user_answer", "_sources", "_user_verdict", "_salt"):
         job.pop(field, None)
 
 
@@ -95,8 +101,21 @@ def demo_page():
     # The page is one static string; the only thing that varies is which mode
     # it is running in, so it is substituted at serve time rather than kept as
     # two copies that could drift.
-    html = _DEMO_HTML.replace('__VALICHORD_LOCAL__', 'true' if LOCAL_ENABLED else 'false')
+    free = None if LOCAL_ENABLED else _free_panel()
+    html = (_DEMO_HTML
+            .replace('__VALICHORD_LOCAL__', 'true' if LOCAL_ENABLED else 'false')
+            .replace('__VALICHORD_FREE__', 'true' if free else 'false')
+            .replace('__PANEL_SIZE__', str(len(free.validator_urls()) if free else 3)))
     return Response(html, mimetype='text/html')
+
+
+@app.route('/demo/panel-status')
+def panel_status():
+    """How many no-key checks the shared daily allowance still covers."""
+    free = None if LOCAL_ENABLED else _free_panel()
+    if not free:
+        return jsonify({"error": "Not enabled"}), 404
+    return jsonify(free.status())
 
 
 # Shared — Oracle record proxy ───────────────────────────────────────────────────
@@ -125,12 +144,30 @@ def custom_run():
     api_key     = (body.get("user_api_key") or "").strip()
     sources     = (body.get("sources")      or "").strip()
 
+    user_verdict = (body.get("user_verdict") or "").strip()
+    free         = _free_panel() if body.get("mode") == "free" and not LOCAL_ENABLED else None
+
+    if body.get("mode") == "free" and not free:
+        return jsonify({"error": "The no-key panel is not available on this site"}), 400
     if not claim:
         return jsonify({"error": "claim is required"}), 400
     if not user_answer:
         return jsonify({"error": "user_answer is required"}), 400
 
-    if LOCAL_ENABLED:
+    if free:
+        api_key = ""  # never accept, hold or need one on this path
+        if not sources:
+            return jsonify({"error": "Evidence is required: the validators judge your claim against it"}), 400
+        if user_verdict not in free.USER_VERDICTS:
+            return jsonify({"error": "Choose your own verdict first"}), 400
+        if (len(claim) > free.MAX_CLAIM or len(user_answer) > free.MAX_ANSWER
+                or len(sources) > free.MAX_SOURCES):
+            return jsonify({"error": f"Too long. Limits: claim {free.MAX_CLAIM}, answer {free.MAX_ANSWER}, "
+                                     f"evidence {free.MAX_SOURCES} characters"}), 400
+        if not free.status()["available"]:
+            return jsonify({"error": "Today's free checks have all been used. They are shared by "
+                                     "everyone who visits and reset at midnight UTC."}), 429
+    elif LOCAL_ENABLED:
         # No key to ask for. Sources take its place as the required third input:
         # without them the validators have nothing to judge against, and the
         # whole point of the local path is that they judge supplied evidence
@@ -166,6 +203,8 @@ def custom_run():
         "_user_answer":        user_answer,
         "_api_key":            api_key,
         "_sources":            sources,
+        "_user_verdict":       user_verdict,
+        "_free":               bool(free),
         "_started_at":         time.time(),
     }
 
@@ -208,11 +247,16 @@ def _run_custom_commit_phase(job_id: str):
     global _custom_running
     job = _custom_jobs[job_id]
     try:
-        import custom_runner
-        custom_runner.start_commit_phase(
-            job["_claim"], job["_user_answer"], job["_api_key"], job,
-            sources_raw=job.get("_sources", ""), local=_local_config(),
-        )
+        if job.get("_free"):
+            import free_panel
+            free_panel.start(job["_claim"], job["_user_answer"], job["_user_verdict"],
+                             job["_sources"], job)
+        else:
+            import custom_runner
+            custom_runner.start_commit_phase(
+                job["_claim"], job["_user_answer"], job["_api_key"], job,
+                sources_raw=job.get("_sources", ""), local=_local_config(),
+            )
         # Lock is intentionally NOT released here — held until reveal completes.
         # If the user never reveals, _CUSTOM_TIMEOUT_SECS background check releases it.
     except Exception as e:
@@ -228,11 +272,15 @@ def _run_custom_reveal_phase(job_id: str):
     global _custom_running
     job = _custom_jobs[job_id]
     try:
-        import custom_runner
-        custom_runner.finish_reveal_phase(
-            job["_claim"], job["_user_answer"], job, job["_api_key"],
-            local=_local_config(),
-        )
+        if job.get("_free"):
+            import free_panel
+            free_panel.finish(job["_claim"], job["_user_answer"], job["_user_verdict"], job)
+        else:
+            import custom_runner
+            custom_runner.finish_reveal_phase(
+                job["_claim"], job["_user_answer"], job, job["_api_key"],
+                local=_local_config(),
+            )
     except Exception as e:
         job["status"] = "error"
         job["error"]  = str(e)
@@ -265,13 +313,18 @@ def _custom_timeout_watchdog():
                     _scrub_job_secrets(job)
                     if age > _CUSTOM_JOB_TTL_SECS:
                         _custom_jobs.pop(job_id, None)
-                elif _custom_running and age > _CUSTOM_TIMEOUT_SECS:
+                elif _custom_running and (
+                    age > _CUSTOM_TIMEOUT_SECS
+                    # No-key panel: a visitor who never clicks Reveal must not
+                    # block everybody else for the full half hour.
+                    or (phase == "awaiting_reveal" and now > job.get("_reveal_by", float("inf")))
+                ):
                     print(f"Watchdog: releasing stuck job in phase={phase!r} after {age:.0f}s", flush=True)
                     job["phase"]  = "error"
                     job["status"] = "error"
                     job["error"]  = (
                         f"Session timed out in phase '{phase}' after "
-                        f"{_CUSTOM_TIMEOUT_SECS // 60} minutes."
+                        f"{int(age // 60)} minutes."
                     )
                     _scrub_job_secrets(job)
                     with _custom_lock:
@@ -332,7 +385,7 @@ main{max-width:680px;margin:0 auto;padding:3rem 1.5rem 5rem}
 .btn-example{background:var(--surface2);border:1px solid var(--accent);color:var(--text);padding:.55rem 1.1rem;border-radius:8px;cursor:pointer;font-size:.9rem;font-family:inherit;font-weight:500;margin:.45rem .5rem 0 0;transition:all .2s}
 .btn-example:hover{background:var(--accent);color:#fff}
 .field-label{display:block;font-size:.78rem;color:var(--dim);margin:.9rem 0 .3rem;letter-spacing:.02em}
-textarea,input[type=password]{width:100%;background:#0d0d1a;border:1px solid var(--border);border-radius:6px;padding:.6rem .8rem;color:var(--text);font-size:.85rem;font-family:inherit;resize:vertical;outline:none;transition:border-color .2s}
+textarea,select,input[type=password]{width:100%;background:#0d0d1a;border:1px solid var(--border);border-radius:6px;padding:.6rem .8rem;color:var(--text);font-size:.85rem;font-family:inherit;resize:vertical;outline:none;transition:border-color .2s}
 textarea:focus,input[type=password]:focus{border-color:var(--accent)}
 textarea{min-height:76px}
 .key-note{font-size:.75rem;color:var(--dim);margin-top:.35rem;line-height:1.55}
@@ -414,10 +467,25 @@ details[open]>summary::after{transform:rotate(90deg)}
   <label class="field-label">Your answer <span style="font-weight:400;color:var(--dim)">(sealed before validators start — they cannot see this)</span></label>
   <textarea id="customAnswer" rows="4" placeholder="State your position and reasoning. This is hashed and committed to the DHT before the validators begin." oninput="checkCustomReady()"></textarea>
 
+  <div id="verdictWrap" style="display:none">
+    <label class="field-label" for="customVerdict">Your verdict <span style="font-weight:400;color:var(--dim)">(sealed with your answer)</span></label>
+    <select id="customVerdict" onchange="checkCustomReady()">
+      <option value="">Choose…</option>
+      <option value="Supported">Supported: the evidence backs the claim</option>
+      <option value="PartiallySupported">Partly supported: mixed or incomplete</option>
+      <option value="NotSupported">Not supported: the evidence contradicts it or does not cover it</option>
+    </select>
+  </div>
+
   <div id="sourcesWrap" style="display:none">
     <label class="field-label">Source material <span style="font-weight:400;color:var(--dim)">(the validators judge your claim against this, and nothing else)</span></label>
     <textarea id="customSources" rows="8" placeholder="Paste the evidence the validators should weigh. Separate multiple sources with a line containing only ---" oninput="checkCustomReady()"></textarea>
     <p class="key-note">Each source is hashed (SHA-256) and sealed together with your answer before the validators start, so the evidence cannot be swapped afterwards. The validators have no internet access, and every quote they give back is checked against the text you pasted.</p>
+  </div>
+
+  <div id="freeWrap" style="display:none">
+    <p class="key-note"><strong id="freeLeft">No key or account needed.</strong> <span id="freePanelNote"></span> Free models are shared with many other people, so some may be busy and the number of checks per day is limited.</p>
+    <p class="key-note">⚠️ Do not paste anything private. Your text is sent to outside AI services, which may keep it or train on it. The permanent public record holds only the verdicts, the model names and fingerprints, not your text.</p>
   </div>
 
   <div id="keyWrap">
@@ -425,6 +493,7 @@ details[open]>summary::after{transform:rotate(90deg)}
     <input id="customKey" type="password" placeholder="sk-ant-…" oninput="checkCustomReady()">
     <p class="key-note">Runs 3 Claude validators with live web search and multi-step reasoning. Estimated cost: $0.50–1.50. Sent over HTTPS, used only for this run, never stored.</p>
   </div>
+  <button type="button" class="btn-ghost" id="modeSwitch" style="display:none" onclick="switchMode()"></button>
 
   <button class="btn" id="customSubmitBtn" onclick="startCustomDemo()" disabled>Seal my answer and start validation</button>
   <div id="customBusyMsg" class="busy" style="display:none"></div>
@@ -435,10 +504,8 @@ details[open]>summary::after{transform:rotate(90deg)}
   <div class="commit-row done" id="researcherCommitRow">
     <span class="vdot done"></span> Your answer sealed on DHT
   </div>
-  <div class="commit-row" id="v1row"><span class="vdot active" id="cv1"></span><span id="v1label">Validator 1 researching…</span></div>
-  <div class="commit-row" id="v2row"><span class="vdot" id="cv2"></span><span id="v2label">Validator 2 waiting…</span></div>
-  <div class="commit-row" id="v3row"><span class="vdot" id="cv3"></span><span id="v3label">Validator 3 waiting…</span></div>
-  <p class="reveal-prompt" id="revealPrompt" style="display:none">All 3 validators have committed. No one can change their verdict now.<br>Click below to unseal your answer.</p>
+  <div id="validatorRows"></div>
+  <p class="reveal-prompt" id="revealPrompt" style="display:none">All validators have committed. No one can change their verdict now.<br>Click below to unseal your answer.</p>
   <button class="btn" id="revealBtn" disabled onclick="triggerReveal()">Reveal my answer</button>
   <div id="customResultArea"></div>
 </div>
@@ -497,7 +564,46 @@ details[open]>summary::after{transform:rotate(90deg)}
 </main>
 <script>
 const VALICHORD_LOCAL=__VALICHORD_LOCAL__;
-const MAX_POLL_MS=8*60*1000;
+const VALICHORD_FREE=__VALICHORD_FREE__;
+// 'free' = no-key panel, 'key' = the visitor's own Anthropic key, 'local' = this machine.
+let MODE=VALICHORD_LOCAL?'local':(VALICHORD_FREE?'free':'key');
+const usesSources=()=>MODE!=='key';
+const panelSize=()=>MODE==='free'?__PANEL_SIZE__:3;
+const maxPollMs=()=>(MODE==='free'?15:8)*60*1000;
+const show=(id,on)=>{document.getElementById(id).style.display=on?'block':'none';};
+
+// ── No-key panel ──────────────────────────────────────────────────────────────
+let KEY_HERO='',KEY_INTRO='';
+function applyMode(){
+  if(!VALICHORD_FREE)return;
+  const free=MODE==='free',n=panelSize();
+  show('keyWrap',!free);show('freeWrap',free);show('sourcesWrap',free);show('verdictWrap',free);
+  const hero=document.getElementById('heroLead'),intro=document.getElementById('cardIntro');
+  if(free){
+    hero.innerHTML=`ValiChord asks one question: <em>can independent parties reach the same reading of the same evidence — without anyone being able to change their answer after seeing others’?</em> State a claim, paste the evidence, seal your answer, and ${n} different AI models judge it blind. The reveal is yours to trigger.`;
+    intro.textContent=`Or write your own. Enter a claim and the evidence it should be judged against. Your answer is sealed before the ${n} AI models begin. They cannot see it, and they cannot see each other’s.`;
+    document.getElementById('freePanelNote').textContent=`${n} different free AI models judge your claim against the evidence you paste, and nothing else.`;
+  }else{hero.innerHTML=KEY_HERO;intro.innerHTML=KEY_INTRO;}
+  const sw=document.getElementById('modeSwitch');
+  sw.style.display='inline-block';
+  sw.textContent=free?'Use my own Anthropic key instead (3 Claude validators with web search)':'Back to the free panel (no key needed)';
+  checkCustomReady();
+}
+function switchMode(){MODE=MODE==='free'?'key':'free';applyMode();}
+function refreshFree(){
+  if(!VALICHORD_FREE)return;
+  fetch('/demo/panel-status').then(r=>r.json()).then(s=>{
+    const el=document.getElementById('freeLeft');
+    if(s.checks_left===null||s.checks_left===undefined)return;
+    el.textContent=s.available
+      ?`No key or account needed. Up to ${s.checks_left} free check${s.checks_left===1?'':'s'} left today, shared by all visitors.`
+      :"Today's free checks have all been used. They reset at midnight UTC.";
+  }).catch(()=>{});
+}
+document.addEventListener('DOMContentLoaded',function(){
+  KEY_HERO=document.getElementById('heroLead').innerHTML;KEY_INTRO=document.getElementById('cardIntro').innerHTML;
+  applyMode();refreshFree();
+});
 
 // Local mode swaps the third input and the copy that describes it. The key
 // field is hidden rather than removed: checkCustomReady() reads it, and a
@@ -565,7 +671,8 @@ function fillExample(name){
   // Local mode judges against the Sources field, so the data goes there and
   // the claim stays short. The web path has no Sources field: the data rides
   // inside the claim, which is what the validators read.
-  if(VALICHORD_LOCAL){
+  if(usesSources()){
+    document.getElementById('customVerdict').value='NotSupported';
     document.getElementById('customClaim').value=ex.claim;
     document.getElementById('customSources').value=ex.data;
   }else{
@@ -582,16 +689,18 @@ let customPoll=null,customJobId=null,customPollStart=null;
 function checkCustomReady(){
   const claim=document.getElementById('customClaim').value.trim();
   const answer=document.getElementById('customAnswer').value.trim();
-  const ok=VALICHORD_LOCAL
-    ? (claim&&answer&&document.getElementById('customSources').value.trim())
+  const ok=usesSources()
+    ? (claim&&answer&&document.getElementById('customSources').value.trim()
+       &&(MODE!=='free'||document.getElementById('customVerdict').value))
     : (claim&&answer&&document.getElementById('customKey').value.trim().startsWith('sk-ant-'));
   document.getElementById('customSubmitBtn').disabled=!ok;
 }
 function startCustomDemo(){
   const claim=document.getElementById('customClaim').value.trim();
   const answer=document.getElementById('customAnswer').value.trim();
-  const key=document.getElementById('customKey').value.trim();
-  const sources=VALICHORD_LOCAL?document.getElementById('customSources').value:'';
+  const key=MODE==='key'?document.getElementById('customKey').value.trim():'';
+  const verdict=MODE==='free'?document.getElementById('customVerdict').value:'';
+  const sources=usesSources()?document.getElementById('customSources').value:'';
   document.getElementById('customSubmitBtn').disabled=true;
   document.getElementById('customBusyMsg').style.display='none';
   document.getElementById('customInputCard').style.opacity='.5';
@@ -602,7 +711,7 @@ function startCustomDemo(){
   document.getElementById('revealPrompt').style.display='none';
   const rb=document.getElementById('revealBtn');
   rb.disabled=true;rb.classList.remove('btn-ready');rb.textContent='Reveal my answer';
-  fetch('/demo/custom/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({claim,user_answer:answer,user_api_key:key,sources})})
+  fetch('/demo/custom/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({claim,user_answer:answer,user_api_key:key,sources,user_verdict:verdict,mode:MODE})})
     .then(r=>r.json()).then(d=>{
       if(d.status==='busy'){
         document.getElementById('customBusyMsg').textContent=d.message;
@@ -625,9 +734,9 @@ function startCustomDemo(){
     });
 }
 function pollCustom(id){
-  if(customPollStart&&Date.now()-customPollStart>MAX_POLL_MS){
+  if(customPollStart&&Date.now()-customPollStart>maxPollMs()){
     clearInterval(customPoll);
-    showErr('customResultArea','Demo timed out after 8 minutes. The run may still be processing — refresh to check.');
+    showErr('customResultArea','Demo timed out. The run may still be processing — refresh to check.');
     document.getElementById('customSubmitBtn').disabled=false;
     document.getElementById('customInputCard').style.opacity='1';
     return;
@@ -637,7 +746,7 @@ function pollCustom(id){
     if(j.phase==='awaiting_reveal'){clearInterval(customPoll);enableRevealBtn();}
     else if(j.phase==='revealing'){}
     else if(j.status==='done'){
-      clearInterval(customPoll);showCustomResult(j.result);
+      clearInterval(customPoll);showCustomResult(j.result);refreshFree();
       document.getElementById('customInputCard').style.opacity='1';
       document.getElementById('customSubmitBtn').disabled=false;
     } else if(j.status==='error'){
@@ -648,16 +757,21 @@ function pollCustom(id){
   }).catch(e=>console.error('custom poll:',e));
 }
 function setCustomDots(count){
-  const labels=['Validator 1','Validator 2','Validator 3'];
-  for(let i=1;i<=3;i++){
+  const n=panelSize(),box=document.getElementById('validatorRows');
+  if(box.childElementCount!==n){
+    box.innerHTML=Array.from({length:n},(_,k)=>k+1).map(i=>`<div class="commit-row" id="v${i}row"><span class="vdot" id="cv${i}"></span><span id="v${i}label"></span></div>`).join('');
+  }
+  const labels=Array.from({length:n},(_,k)=>'Validator '+(k+1));
+  for(let i=1;i<=n;i++){
     const dot=document.getElementById('cv'+i),row=document.getElementById('v'+i+'row'),lbl=document.getElementById('v'+i+'label');
     if(i<=count){dot.className='vdot done';row.className='commit-row done';lbl.textContent=labels[i-1]+' committed ✓';}
-    else if(i===count+1){dot.className='vdot active';row.className='commit-row';lbl.textContent=labels[i-1]+' researching…';}
+    else if(MODE==='free'&&count===0){dot.className='vdot active';row.className='commit-row';lbl.textContent=labels[i-1]+' judging…';}
+    else if(i===count+1){dot.className='vdot active';row.className='commit-row';lbl.textContent=labels[i-1]+(MODE==='free'?' sealing…':' researching…');}
     else{dot.className='vdot';row.className='commit-row';lbl.textContent=labels[i-1]+' waiting…';}
   }
 }
 function enableRevealBtn(){
-  setCustomDots(3);
+  setCustomDots(panelSize());
   document.getElementById('revealPrompt').style.display='block';
   const btn=document.getElementById('revealBtn');
   btn.disabled=false;btn.classList.add('btn-ready');
@@ -696,7 +810,7 @@ function showCustomResult(r){
   const outcomeLabel=OUTCOME_LABEL[r.outcome]||esc(r.outcome);
   document.getElementById('customResultArea').innerHTML=`<div class="result-box">
     <div class="outcome">${r.headline?esc(r.headline):outcomeLabel+' — '+esc(r.agreement_level)}</div>
-    <div class="detail">${esc(r.validator_count)}/3 validators · your hypothesis</div>
+    <div class="detail">${r.receipt?(r.validator_verdicts||[]).filter(v=>v.outcome!=='No answer').length+' of '+esc(r.validator_count)+' AIs answered':esc(r.validator_count)+'/'+panelSize()+' validators'} · your hypothesis</div>
     ${r.comparison_summary?`<div class="comparison-summary">${esc(r.comparison_summary)}</div>`:''}
     <div class="researcher-reveal"><strong>Your sealed answer (revealed now)</strong>${esc(r.researcher_answer||'')}</div>
     <div class="verdicts">${rows}</div>
@@ -706,7 +820,14 @@ function showCustomResult(r){
       ${curlCmd?`<div class="curl-cmd">${esc(curlCmd)}</div>`:''}
       ${hashB64?`<button class="btn-ghost" onclick="fetchRaw('${hashB64}')">Fetch raw record from Oracle →</button>`:''}
       <pre class="raw-json" id="customRawJson"></pre>
-    </div></div>`;
+    </div>
+    ${r.receipt?`<div class="verify-section"><p><strong>Keep your receipt.</strong> Your words are not on the public record, only fingerprints of them. This file is the only thing that can show what they stand for, and this site deletes its copy within the hour.</p><button class="btn-ghost" id="receiptBtn">Save my receipt</button></div>`:''}
+    </div>`;
+  if(r.receipt)document.getElementById('receiptBtn').onclick=()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(r.receipt,null,2)],{type:'application/json'}));
+    a.download='valichord-receipt.json';a.click();URL.revokeObjectURL(a.href);
+  };
 }
 function fetchRaw(hashB64){
   const pre=document.getElementById('customRawJson');
