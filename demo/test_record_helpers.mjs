@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   numericMatch, parseCommittedInterval, buildNumericConvergence, executionAgreementNote,
-  validatorModelMetric, summariseValidators, countReachablePeers,
+  validatorModelMetric, summariseValidators, countReachablePeers, retryUntilArrived,
 } from './node-lib.mjs';
 
 test('numericMatch ports Python match_value: coercion + inclusive bounds', () => {
@@ -121,4 +121,21 @@ test('countReachablePeers skips itself, tombstones, expired and unreachable agen
   ];
   assert.equal(countReachablePeers(infos, own, now), 2);
   assert.equal(countReachablePeers(undefined, own, now), 0);
+});
+
+test('retryUntilArrived waits for missing data, and only for that', async () => {
+  // The message Holochain 0.7.2 gave when validators committed together.
+  const late = 'Source chain error: The commit could not be completed but may be retried: DepMissingFromDht([AnyDhtHash(uhCkk)])';
+  let calls = 0;
+  const flaky = async () => { if (++calls < 3) throw new Error(late); return 'ok'; };
+  assert.equal(await retryUntilArrived(flaky, 5, 0), 'ok');
+  assert.equal(calls, 3);
+
+  calls = 0;
+  await assert.rejects(retryUntilArrived(async () => { calls++; throw new Error('Commitment mismatch'); }, 5, 0), /mismatch/);
+  assert.equal(calls, 1);
+
+  calls = 0;
+  await assert.rejects(retryUntilArrived(async () => { calls++; throw new Error(late); }, 3, 0), /DepMissing/);
+  assert.equal(calls, 3);
 });
