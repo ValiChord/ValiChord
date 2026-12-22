@@ -6,7 +6,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, jsonify, request, send_from_directory
 from flask_cors import CORS
 
 app = Flask(__name__)
@@ -116,6 +116,61 @@ def panel_status():
     if not free:
         return jsonify({"error": "Not enabled"}), 404
     return jsonify(free.status())
+
+
+# Judging page ─────────────────────────────────────────────────────────────────
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _judging():
+    """The judging module when this deployment has opted in, else None."""
+    import judging
+    return judging if judging.enabled() else None
+
+
+@app.route('/demo/judging')
+def judging_page():
+    if not _judging():
+        return jsonify({"error": "Not enabled"}), 404
+    return send_from_directory(os.path.join(_HERE, 'static'), 'judging.html')
+
+
+@app.route('/demo/judging/contest-check.mjs')
+def judging_check_module():
+    if not _judging():
+        return jsonify({"error": "Not enabled"}), 404
+    return send_from_directory(_HERE, 'contest-check.mjs', mimetype='text/javascript')
+
+
+@app.route('/demo/judging/lock', methods=['POST'])
+@app.route('/demo/judging/check', methods=['POST'])
+def judging_post():
+    j = _judging()
+    if not j:
+        return jsonify({"error": "Not enabled"}), 404
+    if (request.content_length or 0) > j.MAX_BYTES:
+        return jsonify({"error": "That contest is too big for this demo."}), 413
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "Invalid request"}), 400
+    try:
+        if request.path.endswith('/lock'):
+            return jsonify(j.lock_list(body.get("list_hash")))
+        j.begin_check(str(body.get("contest_id")), body.get("opened"), body.get("announced"), body.get("list"))
+        return jsonify({"ok": True})
+    except j.Refused as e:
+        return jsonify({"error": str(e)}), 409
+    except Exception as e:
+        app.logger.warning("judging: %s", e)
+        return jsonify({"error": "The ValiChord network did not answer. Please try again in a minute."}), 502
+
+
+@app.route('/demo/judging/status/<cid>')
+def judging_status(cid):
+    j = _judging()
+    s = j and j.status(cid)
+    return jsonify(s) if s else (jsonify({"error": "Not found"}), 404)
 
 
 # Shared — Oracle record proxy ───────────────────────────────────────────────────

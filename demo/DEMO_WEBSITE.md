@@ -247,3 +247,12 @@ curl "http://132.145.23.78:3001/record?hash=uhC8k…"
 Run that from any machine. The response is raw HarmonyRecord JSON from the Oracle DHT — not served by this website. The hash is unique to the run (derived from a per-run UUID salt on the data hash) so it cannot be pre-computed or reused.
 
 The **Fetch raw record from Oracle** button does the same thing live in the browser via `GET /demo/record/<hash>`, which proxies to the Oracle node and returns the JSON unmodified.
+
+## Judging page (`/demo/judging`, off by default)
+
+A practice contest: the visitor plays five judges, then an organiser who may cheat, and three validator nodes redo the sums. Plan and limits: `docs/JUDGING_PAGE_PLAN.md`.
+
+- **Switch on** with `VALICHORD_JUDGING=1`, only once the nodes run the `researcher-node.mjs`, `validator-node.mjs` and `contest-check.mjs` from the same version. It uses the first three validator addresses.
+- **Order:** the browser seals the scoresheets; the hash of the locked list goes on the network; then the scores are opened, the organiser's result is sealed, and each node checks the contest itself.
+- **On the permanent record:** the list's hash, totals by position, and outcomes. No names and no single scores.
+- A visitor who locks and leaves abandons a request on the network, so locks are limited to 60 an hour.

@@ -22,6 +22,7 @@ import {
   withSession, retryOnNetworkError, retryUntilArrived, isNotYetArrived, readBody, loadHcClient, externalHashFromB64,
   checkNodeKey, capMap, validatorModelMetric, handleProgress,
 } from './node-lib.mjs';
+import { checkContest } from './contest-check.mjs';
 
 const PORT = parseInt(process.env.NODE_API_PORT || '3001', 10);
 
@@ -68,6 +69,16 @@ const server = createServer(async (req, res) => {
     let body;
     try { body = JSON.parse(await readBody(req)); }
     catch { res.writeHead(400); res.end(JSON.stringify({ error: 'Invalid JSON' })); return; }
+
+    // A judging contest: this node does the check itself, from what the organiser
+    // published, and seals its own answer. Any verdict sent along is ignored.
+    // Bytes 3 to 35 of the ExternalHash are the SHA-256 of the locked list.
+    if (body.contest && body.external_hash_b64) {
+      const listHash = externalHashFromB64(body.external_hash_b64).subarray(3, 35).toString('hex');
+      const { outcome, reasoning, metrics } = await checkContest(body.contest, listHash);
+      body.metrics = metrics;
+      body.verdict = { outcome, reasoning, confidence: 'High' };
+    }
 
     if (!body.external_hash_b64 || !body.verdict || !Array.isArray(body.metrics)) {
       res.writeHead(400);
@@ -213,7 +224,7 @@ const server = createServer(async (req, res) => {
 
       console.log(`[/commit] sealed commitment for ${body.external_hash_b64.slice(0, 20)}…`);
       res.writeHead(200);
-      res.end(JSON.stringify({ ok: true }));
+      res.end(JSON.stringify({ ok: true, ...(body.contest ? { outcome: verdict.outcome, reasoning: verdict.reasoning } : {}) }));
     } catch (err) {
       console.error('[/commit]', err.message);
       res.writeHead(502);

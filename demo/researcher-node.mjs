@@ -123,26 +123,33 @@ const server = createServer(async (req, res) => {
   // ── POST /submit-request ────────────────────────────────────────────────────
   // Publishes ValidationRequest to the shared Attestation DHT.
   //
-  // Body:   { external_hash_b64, discipline?, num_validators_required?, data_access_url? }
-  // Returns { ok: true }
+  // Body:   { external_hash_b64 | data_hash_hex, discipline?, num_validators_required?, data_access_url? }
+  // Returns { ok: true, external_hash_b64 }
+  //
+  // With data_hash_hex the request goes up before any result is locked. The judging
+  // page needs that order: the locked scores are on the network first, and the
+  // organiser's result (/lock-result) can only follow once they are opened.
   if (req.method === 'POST' && url === '/submit-request') {
     let body;
     try { body = JSON.parse(await readBody(req)); }
     catch { res.writeHead(400); res.end(JSON.stringify({ error: 'Invalid JSON' })); return; }
 
-    const stored = lockedResults.get(body.external_hash_b64);
-    if (!stored) {
+    let externalHash = lockedResults.get(body.external_hash_b64)?.externalHash;
+    const hashFirst  = !externalHash && /^[0-9a-f]{64}$/.test(body.data_hash_hex ?? '');
+    if (!externalHash && !hashFirst) {
       res.writeHead(400);
       res.end(JSON.stringify({ error: `No locked result for ${body.external_hash_b64}` }));
       return;
     }
 
     try {
+      const { hashFrom32AndType, HoloHashType, encodeHashToBase64 } = await loadHcClient();
+      if (hashFirst) externalHash = hashFrom32AndType(Buffer.from(body.data_hash_hex, 'hex'), HoloHashType.External);
       const disc = body.discipline ?? { type: 'ComputationalBiology' };
       await withSession(async ({ call }) => {
         await call('attestation', 'attestation_coordinator', 'submit_validation_request', {
           protocol_ref:            null,
-          data_hash:               stored.externalHash,
+          data_hash:               externalHash,
           data_access_url:         body.data_access_url    ?? '',
           deposit_access_type:     body.deposit_access_type ?? 'PublicUrl',
           deposit_token:           null,
@@ -156,7 +163,7 @@ const server = createServer(async (req, res) => {
 
       console.log('[submit-request] ValidationRequest published.');
       res.writeHead(200);
-      res.end(JSON.stringify({ ok: true }));
+      res.end(JSON.stringify({ ok: true, external_hash_b64: encodeHashToBase64(externalHash) }));
     } catch (err) {
       console.error('[submit-request]', err.message);
       res.writeHead(502);
