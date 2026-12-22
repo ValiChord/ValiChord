@@ -119,6 +119,29 @@ export async function retryUntilArrived(fn, attempts = 30, delayMs = 2000) {
   }
 }
 
+/**
+ * Makes sure this validator's public "I have sealed" notice (CommitmentAnchor) exists.
+ *
+ * Sealing writes it in post_commit, where a failure is only logged. When that happens
+ * the seal call still succeeds, no error reaches anyone, and the round waits for ever:
+ * seen 2026-12-22, 1 contest in 47, private seal on the chain and no notice.
+ * Asking again is safe: the coordinator refuses a second notice from the same validator,
+ * and that refusal is how we know the first one is there.
+ */
+export async function ensureSealAnnounced(call, sealed, attempts = 20, delayMs = 500) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await call('attestation', 'attestation_coordinator', 'notify_commitment_sealed', sealed);
+    } catch (err) {
+      const msg = String(err?.message ?? err);
+      // The reveal opens only once every notice is there, ours included.
+      if (msg.includes('already submitted a commitment') || msg.includes('reveal phase has opened')) return;
+      if (attempt >= attempts) throw new Error(`sealed, but the notice could not be written: ${msg}`);
+      await new Promise(r => setTimeout(r, delayMs));
+    }
+  }
+}
+
 export async function retryOnNetworkError(fn, label, maxRetries = 5, delayMs = 4000) {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   numericMatch, parseCommittedInterval, buildNumericConvergence, executionAgreementNote,
   validatorModelMetric, summariseValidators, countReachablePeers, retryUntilArrived,
+  ensureSealAnnounced,
 } from './node-lib.mjs';
 
 test('numericMatch ports Python match_value: coercion + inclusive bounds', () => {
@@ -138,4 +139,22 @@ test('retryUntilArrived waits for missing data, and only for that', async () => 
   calls = 0;
   await assert.rejects(retryUntilArrived(async () => { calls++; throw new Error(late); }, 3, 0), /DepMissing/);
   assert.equal(calls, 3);
+});
+
+test('a lost "I have sealed" notice is written again, and a second one is never needed', async () => {
+  const sealed = { request_ref: 1, commitment_hash: 2 };
+  const seen = [];
+  const answers = ['may be retried: DepMissingFromDht', null];
+  await ensureSealAnnounced(async (...a) => { seen.push(a); const e = answers.shift(); if (e) throw new Error(e); }, sealed, 5, 0);
+  assert.equal(seen.length, 2);
+  assert.deepEqual(seen[1], ['attestation', 'attestation_coordinator', 'notify_commitment_sealed', sealed]);
+
+  // Already there: the normal case. One call, no error.
+  for (const msg of ['Validator has already submitted a commitment for this study', 'Cannot commit after the reveal phase has opened']) {
+    let calls = 0;
+    await ensureSealAnnounced(async () => { calls++; throw new Error(msg); }, sealed, 5, 0);
+    assert.equal(calls, 1);
+  }
+  // Never silent: if it cannot be written, the caller hears about it.
+  await assert.rejects(ensureSealAnnounced(async () => { throw new Error('nope'); }, sealed, 2, 0), /notice could not be written: nope/);
 });
