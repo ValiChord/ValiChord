@@ -100,6 +100,25 @@ export function readBody(req) {
 // Retry wrapper for zome calls that touch the shared DHT.
 // Under iroh/QUIC (Holochain 0.6.1+) transport errors are rare but gossip lag
 // can still cause transient network timeouts on first DHT read.
+/** True when Holochain says the data simply has not reached this node yet.
+ *  A commit refused this way wrote nothing, so calling again is safe. */
+export function isNotYetArrived(err) {
+  const msg = String(err?.message ?? err);
+  return msg.includes('No ValidationRequest found')
+    || (msg.includes('may be retried') && msg.includes('DepMissingFromDht'));
+}
+
+/** Calls fn again while the only problem is data that has not arrived yet. */
+export async function retryUntilArrived(fn, attempts = 30, delayMs = 2000) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await fn(); }
+    catch (err) {
+      if (attempt >= attempts || !isNotYetArrived(err)) throw err;
+      await new Promise(r => setTimeout(r, delayMs));
+    }
+  }
+}
+
 export async function retryOnNetworkError(fn, label, maxRetries = 5, delayMs = 4000) {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {

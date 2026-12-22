@@ -19,7 +19,7 @@
 
 import { createServer } from 'node:http';
 import {
-  withSession, retryOnNetworkError, readBody, loadHcClient, externalHashFromB64,
+  withSession, retryOnNetworkError, retryUntilArrived, isNotYetArrived, readBody, loadHcClient, externalHashFromB64,
   checkNodeKey, capMap, validatorModelMetric, handleProgress,
 } from './node-lib.mjs';
 
@@ -159,8 +159,9 @@ const server = createServer(async (req, res) => {
         });
 
         // Until the ValidationRequest arrives, claim_study returns null (link here,
-        // record not) or throws "No ValidationRequest found" (no link yet). Both mean
-        // "not yet", so both retry. Inner retry handles transient network errors.
+        // record not) or throws "No ValidationRequest found" (no link yet), or its commit
+        // is refused with DepMissingFromDht (link here, the action it needs not yet: about
+        // 1 round in 5 when validators commit together). All mean "not yet", so all retry. Inner retry handles transient network errors.
         let claimed = null;
         for (let attempt = 0; attempt < 30 && !claimed; attempt++) {
           if (attempt > 0) await new Promise(r => setTimeout(r, 2000));
@@ -170,7 +171,7 @@ const server = createServer(async (req, res) => {
               'claim_study', 3, 3000,
             );
           } catch (err) {
-            if (!String(err?.message ?? err).includes('No ValidationRequest found')) throw err;
+            if (!isNotYetArrived(err)) throw err;
           }
         }
         if (!claimed) throw new Error('claim_study: ValidationRequest not yet gossiped after 60s');
@@ -241,10 +242,10 @@ const server = createServer(async (req, res) => {
 
     try {
       await withSession(async ({ call }) => {
-        await call('attestation', 'attestation_coordinator', 'submit_attestation', {
+        await retryUntilArrived(() => call('attestation', 'attestation_coordinator', 'submit_attestation', {
           attestation: task.va,
           nonce:       task.nonce,
-        });
+        }));
       });
 
       console.log(`[/reveal] attestation submitted for ${body.external_hash_b64.slice(0, 20)}…`);
