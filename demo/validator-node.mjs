@@ -19,7 +19,7 @@
 
 import { createServer } from 'node:http';
 import {
-  withSession, retryOnNetworkError, retryUntilArrived, isNotYetArrived, ensureSealAnnounced, readBody, loadHcClient, externalHashFromB64,
+  withSession, retryOnNetworkError, retryUntilArrived, isNotYetArrived, ensureSealAnnounced, ensureProfile, readBody, loadHcClient, externalHashFromB64,
   checkNodeKey, capMap, validatorModelMetric, handleProgress,
 } from './node-lib.mjs';
 import { checkContest } from './contest-check.mjs';
@@ -28,6 +28,9 @@ const PORT = parseInt(process.env.NODE_API_PORT || '3001', 10);
 
 // In-memory store: external_hash_b64 → { taskHash, nonce, validationAttestation }
 const tasks = new Map();
+
+// Disciplines this node's published profile already covers.
+const profiled = [];
 
 const server = createServer(async (req, res) => {
   const parsedUrl = new URL(req.url ?? '/', `http://localhost`);
@@ -58,7 +61,7 @@ const server = createServer(async (req, res) => {
 
   // ── POST /commit ────────────────────────────────────────────────────────────
   // Runs the full blind commit sequence:
-  //   publish_validator_profile → claim_study → receive_task →
+  //   profile (first time only) → claim_study → receive_task →
   //   seal_private_attestation (post_commit → CommitmentAnchor on shared DHT) →
   //   get_private_attestation_for_task (extract nonce for reveal)
   //
@@ -149,11 +152,10 @@ const server = createServer(async (req, res) => {
       let taskHashSerialized = null;
       let nonce              = null;
 
-      await withSession(async ({ call }) => {
-        // Profile required before claim_study.
-        await call('attestation', 'attestation_coordinator', 'publish_validator_profile', {
+      await withSession(async ({ call, agentKey }) => {
+        // Profile required before claim_study. Published once, then left alone.
+        await ensureProfile(call, agentKey, {
           institution:          'ValiChord Demo',
-          disciplines:          [disc],
           certification_tier:   'Provisional',
           available:            true,
           max_concurrent_tasks: 4,
@@ -167,7 +169,7 @@ const server = createServer(async (req, res) => {
           // certificate decides instead (#8).
           agent_type:           'AutomatedTool',
           person_key:           null,
-        });
+        }, disc, profiled);
 
         // Until the ValidationRequest arrives, claim_study returns null (link here,
         // record not) or throws "No ValidationRequest found" (no link yet), or its commit

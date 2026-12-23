@@ -229,10 +229,43 @@ export async function withSession(fn) {
   };
 
   try {
-    return await fn({ call, peerCount });
+    return await fn({ call, peerCount, agentKey: appWs.myPubKey });
   } finally {
     await appWs.client.close();
   }
+}
+
+// ── Validator profile: publish once, not every round ─────────────────────────
+// Every node on the network checks every profile entry and its links, so
+// repeating an unchanged profile each round is work for everyone and adds nothing.
+
+const sameDiscipline = (a, b) =>
+  a?.type === b?.type && JSON.stringify(a?.content ?? null) === JSON.stringify(b?.content ?? null);
+
+/**
+ * Publish `profile` (without disciplines) unless this node's latest profile already
+ * matches it and covers `discipline`. A new discipline is added to the existing ones.
+ * `known` is this process's memory of disciplines already covered. Returns true if
+ * it published. `decodeEntry` is for tests, which run without npm packages.
+ */
+export async function ensureProfile(call, agentKey, profile, discipline, known, decodeEntry) {
+  if (known.some(d => sameDiscipline(d, discipline))) return false;
+  let current = null;
+  const record = await call('attestation', 'attestation_coordinator', 'get_validator_profile', agentKey);
+  const b64 = record?.entry?.Present?.entry?.__bytes;
+  if (b64) {
+    const decode = decodeEntry ?? (await import('@msgpack/msgpack')).decode;
+    current = decode(Buffer.from(b64, 'base64'));
+  }
+  const upToDate = !!current && current.institution === profile.institution && current.agent_type === profile.agent_type;
+  const covered = upToDate ? (current.disciplines ?? []) : [];
+  const publish = !covered.some(d => sameDiscipline(d, discipline));
+  if (publish) {
+    await call('attestation', 'attestation_coordinator', 'publish_validator_profile',
+      { ...profile, disciplines: [...covered, discipline] });
+  }
+  known.push(discipline);
+  return publish;
 }
 
 // ── Progress: what this node can see right now ────────────────────────────────
