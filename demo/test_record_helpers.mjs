@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   numericMatch, parseCommittedInterval, buildNumericConvergence, executionAgreementNote,
   validatorModelMetric, summariseValidators, countReachablePeers, retryUntilArrived,
-  ensureSealAnnounced,
+  ensureSealAnnounced, ensureProfile,
 } from './node-lib.mjs';
 
 test('numericMatch ports Python match_value: coercion + inclusive bounds', () => {
@@ -157,4 +157,30 @@ test('a lost "I have sealed" notice is written again, and a second one is never 
   }
   // Never silent: if it cannot be written, the caller hears about it.
   await assert.rejects(ensureSealAnnounced(async () => { throw new Error('nope'); }, sealed, 2, 0), /notice could not be written: nope/);
+});
+
+test('ensureProfile publishes once, again only for a new discipline or a changed profile', async () => {
+  const bio = { type: 'ComputationalBiology' }, judging = { type: 'Other', content: 'Judging' };
+  const profile = { institution: 'Demo', agent_type: 'AutomatedTool' };
+  const decode = buf => JSON.parse(buf.toString());
+  let stored = null, published = [];
+  const call = async (_role, _zome, fn, payload) => {
+    if (fn === 'publish_validator_profile') { stored = payload; published.push(payload); return null; }
+    assert.equal(fn, 'get_validator_profile'); assert.equal(payload, 'me');
+    return stored && { entry: { Present: { entry: { __bytes: Buffer.from(JSON.stringify(stored)).toString('base64') } } } };
+  };
+  let known = [];
+  const ensure = (d, p = profile) => ensureProfile(call, 'me', p, d, known, decode);
+
+  assert.equal(await ensure(bio), true);
+  assert.equal(await ensure(bio), false);
+  assert.equal(await ensure(judging), true);               // keeps the first discipline
+  assert.deepEqual(published[1].disciplines, [bio, judging]);
+  known = [];                                              // the node program restarts
+  assert.equal(await ensure(judging), false);
+  assert.equal(await ensure(bio), false);
+  known = [];                                              // the profile itself changed
+  assert.equal(await ensure(bio, { ...profile, institution: 'New' }), true);
+  assert.deepEqual(published[2], { ...profile, institution: 'New', disciplines: [bio] });
+  assert.equal(published.length, 3);
 });
