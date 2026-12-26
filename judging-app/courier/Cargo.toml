@@ -1,0 +1,21 @@
+# Its own small workspace on purpose: building this never touches ValiChord's bundles.
+[package]
+name = "courier"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hdk = "=0.7.2"
+serde = { version = "1", features = ["derive"] }
+getrandom = "0.3"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+
+[workspace]

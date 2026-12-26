@@ -1,6 +1,6 @@
 # Android judging app: one-page plan
 
-**Status:** plan only, 2026-12-22. Nothing here is built. The web demo it grows from is in [JUDGING_PAGE_PLAN.md](JUDGING_PAGE_PLAN.md).
+**Status:** plan, 2026-12-22. Build step 1 and the message module are done (2026-12-26, see [judging-app](../judging-app/README.md)); there is no app yet. The web demo it grows from is in [JUDGING_PAGE_PLAN.md](JUDGING_PAGE_PLAN.md).
 
 ## The idea
 

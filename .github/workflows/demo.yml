@@ -30,11 +30,13 @@ on:
     branches: [main]
     paths:
       - 'demo/**'
+      - 'judging-app/**'
       - '.github/workflows/demo.yml'
   pull_request:
     branches: [main]
     paths:
       - 'demo/**'
+      - 'judging-app/**'
       - '.github/workflows/demo.yml'
   workflow_dispatch:
 
@@ -99,4 +101,16 @@ jobs:
           node-version: '20'
 
       - name: Record-helper tests (JavaScript)
-        run: node --test demo/test_record_helpers.mjs demo/test_contest_check.mjs
+        run: node --test demo/test_record_helpers.mjs demo/test_contest_check.mjs judging-app/test_contest_notes.mjs
+
+  # The pretend-phone games need four conductors and are run by hand
+  # (judging-app/README.md). This only proves the module still compiles.
+  courier:
+    name: judging app courier build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        working-directory: judging-app/courier
+        run: cargo build --release --locked --target wasm32-unknown-unknown
