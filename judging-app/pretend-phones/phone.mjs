@@ -1,0 +1,303 @@
+/**
+ * One pretend phone. It talks only to its own Holochain.
+ * stdin is its camera and buttons, stdout is its screen (one JSON line each).
+ * Started by room.mjs.
+ */
+import fs from 'node:fs';
+import readline from 'node:readline';
+import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import * as K from '../../demo/contest-check.mjs';
+import * as N from '../contest-notes.mjs';
+
+const [role, index, dir, BIN, HAPPS, COURIER] = process.argv.slice(2);
+const i = Number(index), ADMIN = 4600 + i, APP = 4700 + i, ENGINE = `http://127.0.0.1:${3100 + i}`;
+const me = role === 'researcher' ? 'Organiser' : `Judge ${i}`;
+const DISCIPLINE = { type: 'Other', content: 'Judging contest' };
+
+const lib = p => import(pathToFileURL(`${dir}/node_modules/${p}`));
+const C = await lib('@holochain/client/lib/index.js');
+const { decode } = await lib('@msgpack/msgpack/dist.esm/index.mjs')
+  .catch(() => lib('@msgpack/msgpack/dist.es5+esm/index.mjs'));
+
+const say = (ev, x = {}) => console.log(JSON.stringify({ at: Date.now(), who: me, ev, ...x }));
+const nap = ms => new Promise(r => setTimeout(r, ms));
+const keyText = C.encodeHashToBase64, keyBytes = C.decodeHashFromBase64;
+
+// ── Programs this phone runs ────────────────────────────────────────────────
+const children = [];
+function run(cmd, args, env, log) {
+  const f = fs.openSync(`${dir}/${log}`, 'a');
+  const k = spawn(cmd, args, { cwd: dir, windowsHide: true, stdio: ['pipe', f, f], env: { ...process.env, ...env } });
+  children.push(k);
+  return k;
+}
+function switchOff() {
+  for (const k of children.reverse()) try { k.kill(); } catch { /* already gone */ }
+  setTimeout(() => process.exit(0), 800);
+}
+const setUpNode = (seed, as, log) => new Promise((ok, no) => run('node', [`${dir}/node-setup.mjs`],
+  { ADMIN_PORT: ADMIN, APP_PORT: APP, ROLE: as, NETWORK_SEED: seed, HAPP_PATH: `${HAPPS}/${role}.happ` }, log)
+  .on('exit', c => (c ? no(new Error('setup failed')) : ok())));
+
+// ── Waiting, calling, telling ───────────────────────────────────────────────
+let ws, myKey, wake = () => {};
+/** Re-checks `f` whenever a note arrives, and every `step` ms. */
+async function until(f, ms = 60000, step = 100) {
+  for (const t = Date.now(); ;) {
+    const x = await f();
+    if (x) return x;
+    if (Date.now() - t > ms) return null;
+    await Promise.race([nap(step), new Promise(r => { wake = r; })]);
+  }
+}
+async function need(f, what, ms, step) {
+  const x = await until(f, ms, step);
+  if (!x) throw new Error(`gave up waiting for ${what}`);
+  return x;
+}
+const call = (zome_name, fn_name, payload, role_name = 'attestation') => ws.callZome({ role_name, zome_name, fn_name, payload });
+const quiet = (...a) => call(...a).catch(() => null);
+async function engine(path, body) {
+  const r = await fetch(ENGINE + path, { method: 'POST', body: JSON.stringify(body) });
+  const o = await r.json();
+  if (!r.ok) throw new Error(`${path}: ${o.error}`);
+  return o;
+}
+/**
+ * Sends a note straight to each phone, retrying those that did not answer.
+ * Never wait for this to finish in a contest: move on when the notes you need
+ * come in, or a dead phone stops everyone. One call per phone: in a shared call, one dead phone holds up everyone's
+ * receipts for a minute.
+ */
+async function tell(to, m) {
+  const text = JSON.stringify(m), stop = Date.now() + 30000;
+  const one = async k => {
+    for (;;) {
+      const got = await call('courier', 'tell', { to: [keyBytes(k)], text }).catch(() => [false]);
+      if (got[0]) return true;
+      if (Date.now() > stop) return false;
+      await nap(300);
+    }
+  };
+  const got = await Promise.all(to.filter(k => k !== myKey).map(one));
+  const missed = got.filter(x => !x).length;
+  if (missed) say('could not reach', { cid: m.cid, n: missed, note: m.t });
+}
+
+// ── Joining ─────────────────────────────────────────────────────────────────
+const roster = [];
+async function join({ seed, organiser }) {
+  const t = Date.now();
+  await setUpNode(seed, role, 'setup.log');
+  run('node', [`${dir}/${role}-node.mjs`], { ADMIN_PORT: ADMIN, APP_PORT: APP, NODE_API_PORT: 3100 + i, ROLE: role }, 'api.log');
+  const cfg = JSON.parse(fs.readFileSync(`${dir}/app-config.json`));
+  const admin = await C.AdminWebsocket.connect({ url: new URL(`ws://localhost:${ADMIN}`), wsClientOptions: { origin: 'p' }, defaultTimeout: 60000 });
+  const app = (await admin.listApps({})).find(a => a.installed_app_id === cfg.appId);
+  myKey = keyText(app.agent_pub_key);
+  await admin.updateCoordinators({ cell_id: app.cell_info.attestation[0].value.cell_id, source: { type: 'bundle', value: {
+    manifest: { zomes: [{ name: 'courier', path: 'c.wasm', dependencies: [{ name: 'attestation_integrity' }] }] },
+    resources: { 'c.wasm': new Uint8Array(fs.readFileSync(COURIER)) } } } });
+  for (const cells of Object.values(app.cell_info)) for (const c of cells) await admin.authorizeSigningCredentials(c.value.cell_id);
+  ws = await C.AppWebsocket.connect({ url: new URL(`ws://localhost:${APP}`), token: new Uint8Array(cfg.token), wsClientOptions: { origin: 'p' }, defaultTimeout: 60000 });
+  ws.on('signal', s => {
+    const p = s.value?.payload ?? s.payload;
+    if (!p?.from || typeof p.text !== 'string') return;
+    let m; try { m = JSON.parse(p.text); } catch { return; }
+    heard(keyText(p.from), m);
+  });
+  await call('courier', 'open_courier', null);
+  await call('courier', 'open_courier', null); // must be safe to repeat
+  await until(() => fetch(`${ENGINE}/health`).then(r => r.ok).catch(() => false));
+  say('app ready', { secs: (Date.now() - t) / 1000 });
+  if (role === 'researcher') {
+    const tooLong = await call('courier', 'tell', { to: [], text: 'x'.repeat(70000) }).then(() => false, () => true);
+    say(tooLong ? 'refuses an oversized note' : 'FAULT', tooLong ? {} : { e: 'accepted an oversized note' });
+    say('QR', { invite: { seed, organiser: myKey } });
+  } else {
+    await tell([organiser], { t: 'hello', name: me });
+    say('joined', { secs: (Date.now() - t) / 1000 });
+  }
+}
+
+const contests = new Map();
+const contest = cid => contests.get(cid) ?? contests.set(cid, N.newContest()).get(cid);
+function heard(from, m) {
+  if (m?.t === 'hello') {
+    if (role === 'researcher' && !roster.some(j => j.key === from)) {
+      roster.push({ name: m.name, key: from });
+      say('sees judge', { name: m.name, n: roster.length });
+    }
+  } else if (typeof m?.cid === 'string') {
+    const g = contest(m.cid), isNew = m.t === 'roster' && !g.card;
+    N.hear(g, from, m);
+    if (isNew && role !== 'researcher') {
+      const stop = watchForSilence(m.cid, g);
+      judge(m.cid, g).catch(e => say('FAULT', { cid: m.cid, e: e.message })).finally(stop);
+    }
+  }
+  wake();
+}
+
+// ── A contest ───────────────────────────────────────────────────────────────
+let trick = 'honest', dies = false;
+const extOf = hex => C.hashFrom32AndType(Buffer.from(hex, 'hex'), C.HoloHashType.External);
+const sheetsOf = g => g.card.judges.map(j => g.sheets[j.key]).filter(Boolean);
+const isOpen = async ext => JSON.stringify(await quiet('attestation_coordinator', 'get_current_phase', ext))?.includes('RevealOpen');
+const outcomeName = o => o?.type ?? (typeof o === 'string' ? o : Object.keys(o ?? {})[0]);
+
+/** Names anyone this phone has been waiting for more than a few seconds. Returns a stop button. */
+function watchForSilence(cid, g) {
+  let last = null, since = Date.now(), shown = false;
+  const timer = setInterval(() => {
+    const w = N.waitingFor(g), now = JSON.stringify(w);
+    if (now !== last) { last = now; since = Date.now(); shown = false; }
+    if (w && !shown && Date.now() - since > 5000) { shown = true; say('waiting for', { cid, ...w }); }
+  }, 500);
+  return () => clearInterval(timer);
+}
+
+/** Shows the quick result as soon as every judge's answer has arrived by note. */
+async function showQuick(cid, g) {
+  let r;
+  await until(async () => { r = await N.quickResult(g, cid); return r.state !== 'waiting'; }, 60000);
+  if (r.state === 'checked') say('quick result', { cid, agreed: r.agreed, outcomes: r.outcomes });
+  else if (r.state === 'caught') say('CAUGHT', { cid, why: r.why });
+  else say('quick result INCOMPLETE', { cid, sealed: r.sealed, opened: r.opened, of: r.of });
+}
+
+/** Waits for the permanent record, checks the quick answers against it, saves the file. */
+async function finish(cid, g, ext) {
+  const record = await need(async () => {
+    const r = await quiet('governance_coordinator', 'get_harmony_record', ext, 'governance');
+    return r?.entry?.Present ? decode(r.entry.Present.entry) : null;
+  }, 'the record', 90000);
+  say('has the record', { cid, outcome: outcomeName(record.outcome) });
+  const recorded = await need(async () => {
+    const all = (await quiet('attestation_coordinator', 'get_attestations_for_request', ext)) ?? [];
+    const by = {};
+    for (const r of all) {
+      const e = r?.entry?.Present;
+      if (e) by[keyText(r.signed_action.hashed.content.header.author)] = outcomeName(decode(e.entry).outcome);
+    }
+    return Object.keys(by).length >= g.card.judges.length ? by : null;
+  }, 'every recorded answer', 30000);
+  const wrong = N.differsFromRecord(g, recorded);
+  if (wrong.length) say('CAUGHT', { cid, why: `the record differs from what this phone was told by ${wrong.join(', ')}` });
+  fs.writeFileSync(`${dir}/result-${cid}.json`, JSON.stringify({ contest: cid, list: g.list, opened: sheetsOf(g), announced: g.said,
+    record: { outcome: outcomeName(record.outcome), answers: g.card.judges.map(j => recorded[j.key]) } }));
+  say('has the result', { cid, matches: !wrong.length });
+}
+
+/** A cheating judge: seals and opens a false answer to the last phone, the true one to the rest. */
+async function twoFaced(cid, g, others) {
+  const victim = g.card.judges.at(-1).key;
+  const lie = await N.sealAnswer(g, cid, myKey, 'UnableToAssess');
+  return (truth, part) => {
+    tell(others.filter(k => k !== victim), truth);
+    tell([victim], lie[part]);
+  };
+}
+
+async function organise(cid, entries) {
+  const g = contest(cid);
+  g.organiser = myKey;
+  g.card = { cid, entries, judges: [...roster].sort((a, b) => (a.name < b.name ? -1 : 1)) };
+  const keys = g.card.judges.map(j => j.key);
+  say('starts contest', { cid, trick });
+  const stop = watchForSilence(cid, g);
+  setTimeout(stop, 120000);
+  tell(keys, { t: 'roster', cid, card: g.card });
+  await need(() => keys.every(k => g.locks[k]), 'locks');
+
+  const locks = Object.fromEntries(g.card.judges.map(j => [j.name, g.locks[j.key].f]));
+  if (trick === 'swap a judge') {
+    const name = g.card.judges[1].name;
+    locks[name] = await K.fingerprint({ judge: name, scores: Object.fromEntries(entries.map(e => [e, 1])), secret: K.newSecret() });
+  }
+  g.list = { contest: cid, entries, locks };
+  const hash = await K.fingerprint(g.list), ext = extOf(hash);
+  const { external_hash_b64 } = await engine('/submit-request', { data_hash_hex: hash, discipline: DISCIPLINE, num_validators_required: keys.length });
+  tell(keys, { t: 'list', cid, list: g.list });
+  if (!await until(() => keys.every(k => g.sheets[k]), trick === 'swap a judge' ? 8000 : 30000)) {
+    say('STOPPED', { cid, opened: Object.keys(g.sheets).length });
+    return;
+  }
+  const totals = K.totals(sheetsOf(g), entries);
+  const truth = { totals, winner: K.leaders(totals)[0] }, lie = { totals, winner: totals.indexOf(Math.min(...totals)) };
+  g.said = trick === 'wrong winner' ? lie : truth;
+  const metrics = totals.map((t, j) => ({ metric_name: `entry ${j + 1} total`, produced_value: String(t), expected_value: String(t), within_tolerance: true }));
+  await engine('/lock-result', { data_hash_hex: hash, metrics });
+  say('announces', { cid });
+  const last = trick === 'two stories' ? keys.at(-1) : null;
+  tell(keys.filter(k => k !== last), { t: 'announce', cid, said: g.said });
+  if (last) tell([last], { t: 'announce', cid, said: lie });
+  showQuick(cid, g);
+  await need(() => isOpen(ext), 'the opening', trick === 'two stories' ? 10000 : 60000);
+  await engine('/reveal', { external_hash_b64, metrics });
+  await finish(cid, g, ext);
+}
+
+async function judge(cid, g) {
+  const mine = g.card.judges.find(j => j.key === myKey), keys = g.card.judges.map(j => j.key), others = [...keys, g.organiser];
+  if (mine?.name !== me) { say('REFUSED', { cid, why: 'I am not on the list of judges' }); return; }
+  const card = await K.fingerprint(g.card);
+  const sheet = { judge: me, scores: Object.fromEntries(g.card.entries.map((e, j) => [e, (i * 3 + j * 2 + cid.length) % 6 + 4])), secret: K.newSecret() };
+  g.locks[myKey] = { f: await K.fingerprint(sheet), card };
+  tell(others, { t: 'lock', cid, f: g.locks[myKey].f, card });
+  say('locked', { cid });
+  await need(() => keys.every(k => g.locks[k]) && g.list, 'everyone to lock');
+
+  // Before opening: same judges for everyone, the list holds the very locks each
+  // judge sent ME, and the network already holds that list's fingerprint.
+  const same = keys.every(k => g.locks[k].card === card);
+  const exact = g.card.judges.every(j => g.list.locks[j.name] === g.locks[j.key].f) && Object.keys(g.list.locks).length === keys.length;
+  if (!same || !exact) { say('REFUSED', { cid, why: 'the organiser changed the list' }); return; }
+  const hash = await K.fingerprint(g.list), ext = extOf(hash), external_hash_b64 = keyText(ext);
+  await need(() => quiet('attestation_coordinator', 'get_validation_request_for_data_hash', ext), 'the list on the shared record');
+  g.sheets[myKey] = sheet;
+  const delivered = tell(others, { t: 'sheet', cid, sheet });
+  if (dies) { await delivered; say('phone dies', { cid }); switchOff(); return; }
+  await need(() => keys.every(k => g.sheets[k]) && g.said, 'sheets and announcement');
+
+  // My own check, then the quick exchange: seal, hold every seal, only then open.
+  const said = { list: g.list, opened: sheetsOf(g), announced: g.said };
+  const { outcome } = await K.checkContest(said, hash);
+  const { lockNote, openNote } = await N.sealAnswer(g, cid, myKey, outcome);
+  N.hear(g, myKey, lockNote);
+  const send = trick === 'two answers' && myKey === keys[0] ? await twoFaced(cid, g, others) : note => tell(others, note);
+  send(lockNote, 'lockNote');
+  const quick = showQuick(cid, g);
+  await need(() => N.allAnswersSealed(g), 'every sealed answer', 60000);
+  if ((await N.toldDifferently(g)).length) { await quick; return; }
+  N.hear(g, myKey, openNote);
+  if (trick === 'changes mind' && myKey === keys[0]) tell(others, { ...openNote, answer: { ...openNote.answer, outcome: 'UnableToAssess' } });
+  else send(openNote, 'openNote');
+
+  // The permanent record, at the network's own pace.
+  if (keys.at(-1) === myKey) {
+    await need(async () => (await quiet('attestation_coordinator', 'get_commitment_anchor_hashes', ext))?.length >= keys.length - 1, 'the other seals', 60000, 5);
+  }
+  await engine('/commit', { external_hash_b64, discipline: DISCIPLINE, contest: said });
+  await need(() => isOpen(ext), 'the opening', 60000);
+  await engine('/reveal', { external_hash_b64 });
+  if (keys[0] === myKey) {
+    await need(async () => (await quiet('attestation_coordinator', 'get_attestations_for_request', ext))?.length >= keys.length, 'all recorded answers');
+    await engine('/create-harmony-record', { external_hash_b64 });
+  }
+  await finish(cid, g, ext);
+}
+
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const c = JSON.parse(line), fault = e => say('FAULT', { cid: c.cid, e: e.message });
+  if (c.trick) trick = c.trick;
+  if (c.dies) dies = true;
+  if (c.scan) join(c.scan).catch(fault);
+  if (c.start) organise(c.cid, c.start).catch(fault);
+  if (c.off) switchOff();
+});
+
+run(`${BIN}/holochain.exe`, ['--config-path', `${dir}/cc.yaml`, '--piped'], { RUST_LOG: 'warn', WASM_LOG: 'warn' }, 'conductor.log').stdin.end('phone-passphrase');
+// Get the slow first start out of the way before anyone scans a code.
+await setUpNode(`warm-${Math.random()}`, 'warm', 'warm.log').catch(() => {});
+say('switched on');
