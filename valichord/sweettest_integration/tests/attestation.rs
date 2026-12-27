@@ -41,6 +41,8 @@
 //!  29.  validator profiles indexed by discipline AND institution
 //!  30.  pending requests indexed by discipline
 //!  31.  attestations indexed by discipline
+//!  32.  open_reveal_if_sealed: refused, false, then true
+//!  33.  open_reveal_if_sealed opens a round whose last seals missed each other
 //!
 //! The five membrane-proof tests went to `membrane_proof.rs` instead — they need
 //! a real issuer key rather than this file's dev bypass.
@@ -703,6 +705,87 @@ async fn late_joining_validator_discovers_reveal_open_via_dht_poll() {
         Some("RevealOpen"),
         "late-joining validator should discover RevealOpen by polling the DHT"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 32–33. open_reveal_if_sealed: look again after sealing
+// ---------------------------------------------------------------------------
+
+async fn phase_of(conductor: &SweetConductor, app: &ValiChordApp, request_ref: &ExternalHash) -> Option<String> {
+    conductor.call(&app.attestation_zome(), "get_current_phase", request_ref.clone()).await
+}
+
+async fn look_again(conductor: &SweetConductor, app: &ValiChordApp, request_ref: &ExternalHash) -> Result<bool, String> {
+    conductor
+        .call_fallible(&app.attestation_zome(), "open_reveal_if_sealed", request_ref.clone())
+        .await
+        .map_err(|e| format!("{e:?}"))
+}
+
+/// It never opens a round early, and only a validator who has sealed may ask.
+#[tokio::test(flavor = "multi_thread")]
+async fn open_reveal_if_sealed_opens_nothing_early() {
+    let mut conductors = SweetConductorBatch::from_config_rendezvous(2, SweetConductorConfig::rendezvous(true)).await;
+    let dnas = dnas_with_roles().await;
+    let mut iter = conductors.setup_app("valichord", &dnas).await.unwrap().into_inner().into_iter();
+    let carol = ValiChordApp::from_sweet_app(iter.next().unwrap());
+    let dave  = ValiChordApp::from_sweet_app(iter.next().unwrap());
+    let request_ref = fake_external_hash(0xe1);
+
+    let _: ActionHash = conductors[0]
+        .call(&carol.attestation_zome(), "submit_validation_request", make_validation_request(request_ref.clone()))
+        .await;
+    await_consistency_s(60, [&carol.attestation, &dave.attestation]).await.unwrap();
+
+    let refused = look_again(&conductors[0], &carol, &request_ref).await.expect_err("nobody has sealed yet");
+    assert_rejected_with(&refused, "Only a validator who has sealed", "asking without having sealed");
+
+    commit(&conductors[0], &carol, request_ref.clone()).await;
+    assert_eq!(look_again(&conductors[0], &carol, &request_ref).await, Ok(false), "one seal of two is not enough");
+    assert_eq!(phase_of(&conductors[0], &carol, &request_ref).await, None);
+
+    await_consistency_s(60, [&carol.attestation, &dave.attestation]).await.unwrap();
+    commit(&conductors[1], &dave, request_ref.clone()).await;
+    await_consistency_s(60, [&carol.attestation, &dave.attestation]).await.unwrap();
+    assert_eq!(look_again(&conductors[0], &carol, &request_ref).await, Ok(true), "already open is a success");
+}
+
+/// The fault this call exists for. The two validators seal before their nodes
+/// know of each other, so neither sees both seals and neither opens the round.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_round_whose_last_seals_missed_each_other_can_still_open() {
+    // `false`: no bootstrap, so the nodes stay strangers until introduced below.
+    let mut conductors = SweetConductorBatch::from_config_rendezvous(2, SweetConductorConfig::rendezvous(false)).await;
+    let dnas = dnas_with_roles().await;
+    let mut iter = conductors.setup_app("valichord", &dnas).await.unwrap().into_inner().into_iter();
+    let carol = ValiChordApp::from_sweet_app(iter.next().unwrap());
+    let dave  = ValiChordApp::from_sweet_app(iter.next().unwrap());
+    let request_ref = fake_external_hash(0xe2);
+
+    // Each needs the request, and cannot get it from the other.
+    for (conductor, app) in [(&conductors[0], &carol), (&conductors[1], &dave)] {
+        let _: ActionHash = conductor
+            .call(&app.attestation_zome(), "submit_validation_request", make_validation_request(request_ref.clone()))
+            .await;
+        commit(conductor, app, request_ref.clone()).await;
+    }
+
+    conductors.exchange_peer_info().await;
+    await_consistency_s(120, [&carol.attestation, &dave.attestation]).await.unwrap();
+    for (conductor, app) in [(&conductors[0], &carol), (&conductors[1], &dave)] {
+        let sealed: bool = conductor
+            .call(&app.attestation_zome(), "check_all_commitments_sealed", request_ref.clone())
+            .await;
+        assert!(sealed, "both seals should be visible by now");
+    }
+
+    // Both have sealed, both can see it, and the round is still shut.
+    assert_eq!(phase_of(&conductors[0], &carol, &request_ref).await, None, "the fault must be reproduced first");
+    assert_eq!(phase_of(&conductors[1], &dave, &request_ref).await, None, "the fault must be reproduced first");
+
+    assert_eq!(look_again(&conductors[0], &carol, &request_ref).await, Ok(true));
+    await_consistency_s(60, [&carol.attestation, &dave.attestation]).await.unwrap();
+    assert_eq!(phase_of(&conductors[1], &dave, &request_ref).await.as_deref(), Some("RevealOpen"));
 }
 
 // ---------------------------------------------------------------------------
