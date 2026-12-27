@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   numericMatch, parseCommittedInterval, buildNumericConvergence, executionAgreementNote,
   validatorModelMetric, summariseValidators, countReachablePeers, retryUntilArrived,
-  ensureSealAnnounced, ensureProfile,
+  ensureSealAnnounced, ensureProfile, keepLookingForSeals,
 } from './node-lib.mjs';
 
 test('numericMatch ports Python match_value: coercion + inclusive bounds', () => {
@@ -183,4 +183,18 @@ test('ensureProfile publishes once, again only for a new discipline or a changed
   assert.equal(await ensure(bio, { ...profile, institution: 'New' }), true);
   assert.deepEqual(published[2], { ...profile, institution: 'New', disciplines: [bio] });
   assert.equal(published.length, 3);
+});
+
+test('after sealing, a node keeps looking until the round opens', async () => {
+  const slept = [], answers = [false, new Error('network'), true];
+  const call = async (...a) => { assert.equal(a[2], 'open_reveal_if_sealed'); const x = answers.shift(); if (x instanceof Error) throw x; return x; };
+  assert.equal(await keepLookingForSeals(call, 'ref', [1, 2, 3, 4], async ms => { slept.push(ms); }), true);
+  assert.deepEqual(slept, [1, 2, 3]);
+});
+
+test('a node with an older bundle stops looking at once', async () => {
+  let asked = 0;
+  const call = async () => { asked++; throw new Error("Attempted to call a zome function that doesn't exist"); };
+  assert.equal(await keepLookingForSeals(call, 'ref', [1, 1, 1], async () => {}), false);
+  assert.equal(asked, 1);
 });

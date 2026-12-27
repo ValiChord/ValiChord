@@ -1527,78 +1527,138 @@ pub fn notify_commitment_sealed(
 
     create_link(commit_anchor, anchor_hash.clone(), LinkTypes::RequestToCommitment, ())?;
 
-    // Step 3: check if all validators have now committed.
+    // Step 3: open the reveal phase if this was the last seal.
+    open_reveal_when_sealed(&request_ref, &agent, &anchor_hash)?;
+
+    Ok(())
+}
+
+/// Look again at whether every validator has sealed, and open the reveal phase
+/// if so. Returns true once it is open.
+///
+/// `notify_commitment_sealed` looks once, at the moment of each validator's own
+/// seal. When the last seals are written close together, or on a slow network,
+/// each can miss the other: every validator has sealed, nobody opens the phase,
+/// and nobody may seal twice, so the round stays shut for good. Seen 2026-12-27
+/// with five validators. Any validator who has sealed may call this, as often as
+/// they like.
+///
+/// It relaxes nothing: the PhaseMarker is the same one, and every peer's
+/// `validate()` still checks that its author sealed and that enough distinct
+/// validators did.
+///
+/// NOT in the Unrestricted cap grant: called under author grant.
+#[hdk_extern]
+pub fn open_reveal_if_sealed(request_ref: ExternalHash) -> ExternResult<bool> {
+    // Asked first: an open round needs nothing written, and the warrant check
+    // below can wait a long time for a peer that has gone.
+    if let Some(ValidationPhase::RevealOpen) = get_current_phase(request_ref.clone())? {
+        return Ok(true);
+    }
+    let agent = agent_info()?.agent_initial_pubkey;
+    reject_if_warranted(&agent)?;
+    let commit_path = Path::from(format!("commitments.{}", request_ref))
+        .typed(LinkTypes::RequestToCommitment)?;
+    // Local is safe: our own link is always on our own chain.
+    let own_anchor = get_links(
+        LinkQuery::try_new(commit_path.path_entry_hash()?, LinkTypes::RequestToCommitment)?,
+        GetStrategy::Local,
+    )?
+    .into_iter()
+    .find(|l| l.author == agent)
+    .and_then(|l| l.target.into_action_hash())
+    .ok_or_else(|| wasm_error!(WasmErrorInner::Guest(
+        "Only a validator who has sealed a commitment for this study may open its reveal phase".into(),
+    )))?;
+    open_reveal_when_sealed(&request_ref, &agent, &own_anchor)
+}
+
+/// Write the RevealOpen PhaseMarker if enough validators have sealed, and tell
+/// them. Returns whether the quorum was visible from here.
+fn open_reveal_when_sealed(
+    request_ref: &ExternalHash,
+    agent:       &AgentPubKey,
+    anchor_hash: &ActionHash,
+) -> ExternResult<bool> {
     // Use check_all_commitments_sealed_inner which reads the per-study
     // num_validators_required from the ValidationRequest.  The DNA-level
     // minimum_validators is a floor constraint, not the quorum target —
     // using it here would open reveal prematurely when a researcher requests
     // more validators than the DNA minimum.
-    if check_all_commitments_sealed_inner(request_ref.clone()).unwrap_or(false) {
-        let phase_path = Path::from(format!("phase.{}", request_ref))
-            .typed(LinkTypes::RequestToPhaseMarker)?;
-        phase_path.ensure()?;
+    if !check_all_commitments_sealed_inner(request_ref.clone()).unwrap_or(false) {
+        return Ok(false);
+    }
 
-        // Idempotency guard: two validators committing simultaneously both see
-        // quorum met and race to write the PhaseMarker.  Check first so only
-        // one link is ever written.  The entry itself is content-addressed so
-        // a concurrent write would collapse to the same hash; the link table
-        // is the only thing that could accumulate duplicates.
-        let existing_phase = get_links(
-            LinkQuery::try_new(phase_path.path_entry_hash()?, LinkTypes::RequestToPhaseMarker)?,
-            GetStrategy::Network,
-        )?;
-        // Non-atomic TOCTOU: two validators detecting quorum simultaneously can
-        // both reach this branch and each write a RequestToPhaseMarker link.
-        // Content-addressing ensures both links point to the same PhaseMarker
-        // entry hash (identical content → identical hash), so the protocol
-        // remains correct with two links.  Any future code that assumes exactly
-        // one PhaseMarker link per study must account for this.
-        if existing_phase.is_empty() {
-            // #51: carry every committed validator's anchor, so peers can check the
-            // whole cohort committed. Include our own even if the network read has
-            // not caught up with the anchor we wrote a moment ago.
-            let mut anchors = commitment_anchor_hashes(&request_ref)?;
-            if !anchors.contains(&anchor_hash) {
-                anchors.push(anchor_hash.clone());
-                anchors.sort_by(|a, b| a.get_raw_39().cmp(b.get_raw_39()));
-            }
-            let marker = PhaseMarker {
-                request_ref:              request_ref.clone(),
-                phase:                    ValidationPhase::RevealOpen,
-                commitment_anchor_hash:   anchor_hash.clone(),
-                commitment_anchor_hashes: anchors,
-            };
-            let marker_hash = create_entry(EntryTypes::PhaseMarker(marker))?;
-            create_link(
-                phase_path.path_entry_hash()?,
-                marker_hash,
-                LinkTypes::RequestToPhaseMarker,
-                (),
-            )?;
+    let phase_path = Path::from(format!("phase.{}", request_ref))
+        .typed(LinkTypes::RequestToPhaseMarker)?;
+    phase_path.ensure()?;
+
+    // Idempotency guard: two validators committing simultaneously both see
+    // quorum met and race to write the PhaseMarker.  Check first so only
+    // one link is ever written.  The entry itself is content-addressed so
+    // a concurrent write would collapse to the same hash; the link table
+    // is the only thing that could accumulate duplicates.
+    let existing_phase = get_links(
+        LinkQuery::try_new(phase_path.path_entry_hash()?, LinkTypes::RequestToPhaseMarker)?,
+        GetStrategy::Network,
+    )?;
+    // Non-atomic TOCTOU: two validators detecting quorum simultaneously can
+    // both reach this branch and each write a RequestToPhaseMarker link.
+    // Content-addressing ensures both links point to the same PhaseMarker
+    // entry hash (identical content → identical hash), so the protocol
+    // remains correct with two links.  Any future code that assumes exactly
+    // one PhaseMarker link per study must account for this.
+    if existing_phase.is_empty() {
+        // #51: carry every committed validator's anchor, so peers can check the
+        // whole cohort committed. Include our own even if the network read has
+        // not caught up with the anchor we wrote a moment ago.
+        let mut anchors = commitment_anchor_hashes(request_ref)?;
+        if !anchors.contains(anchor_hash) {
+            anchors.push(anchor_hash.clone());
+            anchors.sort_by(|a, b| a.get_raw_39().cmp(b.get_raw_39()));
         }
+        let marker = PhaseMarker {
+            request_ref:              request_ref.clone(),
+            phase:                    ValidationPhase::RevealOpen,
+            commitment_anchor_hash:   anchor_hash.clone(),
+            commitment_anchor_hashes: anchors,
+        };
+        let marker_hash = create_entry(EntryTypes::PhaseMarker(marker))?;
+        create_link(
+            phase_path.path_entry_hash()?,
+            marker_hash,
+            LinkTypes::RequestToPhaseMarker,
+            (),
+        )?;
+    }
 
-        // Signals fire regardless of who wrote the PhaseMarker — best-effort
-        // UI notifications, not protocol gates.  Validators may be offline;
-        // DHT state is always the authoritative source of truth.
-        let reveal_signal = Signal::RevealOpen { request_ref: request_ref.clone() };
-        emit_signal(&reveal_signal)?;
+    // Signals fire regardless of who wrote the PhaseMarker — best-effort
+    // UI notifications, not protocol gates.  Validators may be offline;
+    // DHT state is always the authoritative source of truth.
+    let reveal_signal = Signal::RevealOpen { request_ref: request_ref.clone() };
+    emit_signal(&reveal_signal)?;
 
-        // Collect pubkeys of the other committed validators (all commits
-        // excluding the current agent, who already got the local signal).
-        let others: Vec<AgentPubKey> = existing_links.iter()
-            .filter(|l| l.author != agent)
-            .map(|l| l.author.clone())
-            .collect();
-        if !others.is_empty() {
-            // Send a flat struct — not the Signal enum — to avoid rmp-serde
-            // adjacently-tagged enum round-trip failure in recv_remote_signal.
-            if let Ok(bytes) = ExternIO::encode(&RevealOpenWire { request_ref: request_ref.clone() }) {
-                let _ = send_remote_signal(bytes, others);
-            }
+    // Collect pubkeys of the other committed validators (all commits
+    // excluding the current agent, who already got the local signal).
+    let commit_path = Path::from(format!("commitments.{}", request_ref))
+        .typed(LinkTypes::RequestToCommitment)?;
+    let others: HashSet<AgentPubKey> = get_links(
+        LinkQuery::try_new(commit_path.path_entry_hash()?, LinkTypes::RequestToCommitment)?,
+        GetStrategy::Local,
+    )?
+    .into_iter()
+    .map(|l| l.author)
+    .filter(|a| a != agent)
+    .collect();
+    if !others.is_empty() {
+        // Send a flat struct — not the Signal enum — to avoid rmp-serde
+        // adjacently-tagged enum round-trip failure in recv_remote_signal.
+        if let Ok(bytes) = ExternIO::encode(&RevealOpenWire { request_ref: request_ref.clone() }) {
+            let _ = send_remote_signal(bytes, others.into_iter().collect());
         }
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// Poll the current protocol phase for a request.

@@ -142,6 +142,26 @@ export async function ensureSealAnnounced(call, sealed, attempts = 20, delayMs =
   }
 }
 
+/**
+ * After sealing, keeps asking whether every validator has now sealed, until the
+ * reveal opens. Each seal looks only once, so when the last ones are written close
+ * together they can miss each other and the round would stay shut for good.
+ * Returns true once open; false if it gives up or this bundle is too old to ask.
+ */
+export async function keepLookingForSeals(call, requestRef, waits = SEAL_WAITS, sleepFor = sleep) {
+  for (const ms of waits) {
+    await sleepFor(ms);
+    try {
+      if (await call('attestation', 'attestation_coordinator', 'open_reveal_if_sealed', requestRef)) return true;
+    } catch (err) {
+      if (/doesn't exist|does not exist|not found in zome/i.test(String(err?.message ?? err))) return false;
+    }
+  }
+  return false;
+}
+// 8 s, 16 s, 30 s, then once a minute for 20 minutes: AI validators can be that far apart.
+const SEAL_WAITS = [8000, 16000, 30000, ...Array(20).fill(60000)];
+
 export async function retryOnNetworkError(fn, label, maxRetries = 5, delayMs = 4000) {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {

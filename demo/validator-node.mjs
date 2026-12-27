@@ -19,7 +19,7 @@
 
 import { createServer } from 'node:http';
 import {
-  withSession, retryOnNetworkError, retryUntilArrived, isNotYetArrived, ensureSealAnnounced, ensureProfile, readBody, loadHcClient, externalHashFromB64,
+  withSession, retryOnNetworkError, retryUntilArrived, isNotYetArrived, ensureSealAnnounced, keepLookingForSeals, ensureProfile, readBody, loadHcClient, externalHashFromB64,
   checkNodeKey, capMap, validatorModelMetric, handleProgress,
 } from './node-lib.mjs';
 import { checkContest } from './contest-check.mjs';
@@ -225,6 +225,9 @@ const server = createServer(async (req, res) => {
 
       tasks.set(body.external_hash_b64, { taskHash: taskHashSerialized, nonce, va });
       capMap(tasks);
+      // In the background: the answer below does not wait for it.
+      keepLookingForSeals((...a) => withSession(({ call }) => call(...a)), hashBytes)
+        .catch(err => console.error('[/commit] looking for seals:', err.message));
 
       console.log(`[/commit] sealed commitment for ${body.external_hash_b64.slice(0, 20)}…`);
       res.writeHead(200);
