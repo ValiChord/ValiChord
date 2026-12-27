@@ -750,33 +750,63 @@ async fn open_reveal_if_sealed_opens_nothing_early() {
     assert_eq!(look_again(&conductors[0], &carol, &request_ref).await, Ok(true), "already open is a success");
 }
 
-/// The fault this call exists for. The two validators seal before their nodes
-/// know of each other, so neither sees both seals and neither opens the round.
+/// Seal while the other node is switched off. Its peers only notice after a
+/// while that it has gone, and until then the seal can be refused: try again.
+async fn commit_while_alone(conductor: &SweetConductor, app: &ValiChordApp, request_ref: &ExternalHash) {
+    let mut last = String::new();
+    for _ in 0..30 {
+        let sealed: Result<(), _> = conductor
+            .call_fallible(
+                &app.attestation_zome(),
+                "notify_commitment_sealed",
+                CommitmentSealedInput { request_ref: request_ref.clone(), commitment_hash: vec![0u8; 32] },
+            )
+            .await;
+        match sealed {
+            Ok(()) => return,
+            Err(e) => last = format!("{e:?}"),
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    }
+    panic!("could not seal while the other node was off: {last}");
+}
+
+/// The fault this call exists for. Each validator seals while the other's node
+/// is off, so neither sees both seals and neither opens the round.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_round_whose_last_seals_missed_each_other_can_still_open() {
-    // `false`: no bootstrap, so the nodes stay strangers until introduced below.
-    let mut conductors = SweetConductorBatch::from_config_rendezvous(2, SweetConductorConfig::rendezvous(false)).await;
+    let config = SweetConductorConfig::rendezvous(true).tune_network_config(|n| n.request_timeout_s = 15);
+    let mut conductors = SweetConductorBatch::from_config_rendezvous(2, config).await;
     let dnas = dnas_with_roles().await;
     let mut iter = conductors.setup_app("valichord", &dnas).await.unwrap().into_inner().into_iter();
     let carol = ValiChordApp::from_sweet_app(iter.next().unwrap());
     let dave  = ValiChordApp::from_sweet_app(iter.next().unwrap());
     let request_ref = fake_external_hash(0xe2);
 
-    // Each needs the request, and cannot get it from the other.
-    for (conductor, app) in [(&conductors[0], &carol), (&conductors[1], &dave)] {
-        let _: ActionHash = conductor
-            .call(&app.attestation_zome(), "submit_validation_request", make_validation_request(request_ref.clone()))
-            .await;
-        commit(conductor, app, request_ref.clone()).await;
-    }
+    let _: ActionHash = conductors[0]
+        .call(&carol.attestation_zome(), "submit_validation_request", make_validation_request(request_ref.clone()))
+        .await;
+    await_consistency_s(60, [&carol.attestation, &dave.attestation]).await.unwrap();
 
-    conductors.exchange_peer_info().await;
-    await_consistency_s(120, [&carol.attestation, &dave.attestation]).await.unwrap();
+    conductors[0].shutdown().await;
+    commit_while_alone(&conductors[1], &dave, &request_ref).await;
+    conductors[1].shutdown().await;
+    conductors[0].startup().await;
+    commit_while_alone(&conductors[0], &carol, &request_ref).await;
+    conductors[1].startup().await;
+
+    // Polled rather than await_consistency: those handles predate the restarts.
     for (conductor, app) in [(&conductors[0], &carol), (&conductors[1], &dave)] {
-        let sealed: bool = conductor
-            .call(&app.attestation_zome(), "check_all_commitments_sealed", request_ref.clone())
-            .await;
-        assert!(sealed, "both seals should be visible by now");
+        let mut sealed = Ok(false);
+        for _ in 0..60 {
+            sealed = conductor
+                .call_fallible::<_, bool>(&app.attestation_zome(), "check_all_commitments_sealed", request_ref.clone())
+                .await
+                .map_err(|e| format!("{e:?}"));
+            if sealed == Ok(true) { break; }
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        }
+        assert_eq!(sealed, Ok(true), "both seals should be visible to both by now");
     }
 
     // Both have sealed, both can see it, and the round is still shut.
@@ -784,8 +814,13 @@ async fn a_round_whose_last_seals_missed_each_other_can_still_open() {
     assert_eq!(phase_of(&conductors[1], &dave, &request_ref).await, None, "the fault must be reproduced first");
 
     assert_eq!(look_again(&conductors[0], &carol, &request_ref).await, Ok(true));
-    await_consistency_s(60, [&carol.attestation, &dave.attestation]).await.unwrap();
-    assert_eq!(phase_of(&conductors[1], &dave, &request_ref).await.as_deref(), Some("RevealOpen"));
+    let mut phase = None;
+    for _ in 0..60 {
+        phase = phase_of(&conductors[1], &dave, &request_ref).await;
+        if phase.is_some() { break; }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+    assert_eq!(phase.as_deref(), Some("RevealOpen"), "the other validator should learn the round is open");
 }
 
 // ---------------------------------------------------------------------------
