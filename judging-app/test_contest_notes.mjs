@@ -1,7 +1,8 @@
 // Run: node --test judging-app/test_contest_notes.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newContest, hear, sealAnswer, allAnswersSealed, quickResult, waitingFor, differsFromRecord } from './contest-notes.mjs';
+import { newContest, hear, sealAnswer, allAnswersSealed, quickResult, waitingFor, differsFromRecord,
+  finishedWithout, canFinishWithout, finishNote, stillToTap, stillThere, QUIET_MS, STALL_MS } from './contest-notes.mjs';
 
 const card = { cid: 'c', entries: ['x', 'y'], judges: ['a', 'b', 'c'].map(k => ({ key: k, name: `Judge ${k}` })) };
 const said = { totals: [3, 2], winner: 0 };
@@ -122,4 +123,126 @@ test('the permanent record is compared with the quick answers', async () => {
   sealAll(g, notes); openAll(g, notes);
   assert.deepEqual(differsFromRecord(g, { a: 'Reproduced', b: 'Reproduced', c: 'Reproduced' }), []);
   assert.deepEqual(differsFromRecord(g, { a: 'Reproduced', b: 'FailedToReproduce' }), ['Judge b', 'Judge c']);
+});
+
+// ── Finishing without a quiet phone ─────────────────────────────────────────
+
+/** Phone a, with judges a and b sealed and c quiet. */
+async function cQuiet(options) {
+  const x = await setUp(options);
+  for (const k of ['a', 'b']) hear(x.g, k, x.notes[k].lockNote);
+  return { ...x, tap: (k, without = ['c'], n = 1) => hear(x.g, k, { t: 'finish', without, n }) };
+}
+
+test('finishing without a judge takes a tap from every remaining judge', async () => {
+  const { g, notes, tap } = await cQuiet();
+  assert.deepEqual(canFinishWithout(g, 'a').names, ['Judge c']);
+  hear(g, 'a', finishNote(g, 'a'));
+  assert.deepEqual(finishedWithout(g), []); assert.equal(allAnswersSealed(g), false);
+  assert.deepEqual(stillToTap(g, 'a'), ['Judge b']);
+  tap('org'); tap('stranger'); tap('c');
+  assert.deepEqual(finishedWithout(g), []);
+  tap('b');
+  assert.deepEqual(finishedWithout(g), ['c']); assert.equal(allAnswersSealed(g), true); assert.deepEqual(stillToTap(g, 'a'), []);
+  for (const k of ['a', 'b']) hear(g, k, notes[k].openNote);
+  assert.deepEqual(await quickResult(g, 'c'), { state: 'checked', agreed: true, outcomes: Array(2).fill('Reproduced'), without: ['Judge c'], by: 2, of: 3, late: [] });
+  for (const k of ['a', 'b', 'c', 'org']) for (const t of ['lock', 'holding', 'sheet']) hear(g, k, { t, f: 'f', seen: 's', sheet: {} });
+  assert.equal(waitingFor(g), null); assert.equal(canFinishWithout(g, 'a'), null);
+});
+
+test('there is no button while nobody is missing, or before my own check is sealed', async () => {
+  const { g, notes } = await setUp();
+  hear(g, 'b', notes.b.lockNote);
+  assert.equal(canFinishWithout(g, 'a'), null); assert.equal(finishNote(g, 'a'), null);
+  sealAll(g, notes); openAll(g, notes);
+  assert.equal(canFinishWithout(g, 'a'), null);
+});
+
+test('a judge who sealed but never opened can also be left out', async () => {
+  const { g, notes, tap } = await cQuiet();
+  hear(g, 'c', notes.c.lockNote);
+  for (const k of ['a', 'b']) hear(g, k, notes[k].openNote);
+  assert.deepEqual(canFinishWithout(g, 'a').names, ['Judge c']);
+  tap('a'); tap('b');
+  assert.equal((await quickResult(g, 'c')).by, 2);
+});
+
+test('a late check is shown but cannot change the result', async () => {
+  const { g, notes, tap } = await cQuiet({ outcomes: { c: 'FailedToReproduce' } });
+  tap('a'); tap('b');
+  for (const k of ['a', 'b', 'c']) { hear(g, k, notes[k].lockNote); hear(g, k, notes[k].openNote); }
+  const r = await quickResult(g, 'c');
+  assert.equal(r.agreed, true); assert.equal(r.by, 2);
+  assert.deepEqual(r.late, [{ name: 'Judge c', outcome: 'FailedToReproduce', agrees: false }]);
+});
+
+test('a late judge who was told a different result says so', async () => {
+  const { g, notes, tap } = await cQuiet({ saidTo: { c: { totals: [2, 3], winner: 1 } } });
+  tap('a'); tap('b'); openAll(g, notes); hear(g, 'c', notes.c.lockNote);
+  const r = await quickResult(g, 'c');
+  assert.equal(r.state, 'checked'); assert.match(r.late[0].problem, /told a different result/);
+});
+
+test('disagreement among those who remain still shows', async () => {
+  const { g, notes, tap } = await cQuiet({ outcomes: { b: 'FailedToReproduce' } });
+  tap('a'); tap('b'); for (const k of ['a', 'b']) hear(g, k, notes[k].openNote);
+  assert.equal((await quickResult(g, 'c')).agreed, false);
+});
+
+test('junk taps are ignored', async () => {
+  const { g, tap } = await cQuiet();
+  for (const w of [null, 'c', [], ['b'], ['c', 'nobody'], ['c', 'c'], ['a', 'b', 'c']]) { tap('a', w, 1); tap('b', w, 1); assert.deepEqual(finishedWithout(g), []); g.taps = {}; }
+  hear(g, 'a', { t: 'finish', without: ['c'] });
+  assert.deepEqual(g.taps, {});
+});
+
+/** Five judges; `quiet` have not sealed. */
+function five(quiet) {
+  const g = newContest(), keys = ['a', 'b', 'c', 'd', 'e'];
+  hear(g, 'org', { t: 'roster', card: { cid: 'c', judges: keys.map(k => ({ key: k, name: k })) } });
+  hear(g, 'org', { t: 'announce', said });
+  for (const k of keys) if (!quiet.includes(k)) hear(g, k, { t: 'answer-lock', f: k });
+  return g;
+}
+
+test('more than half the judges must remain', () => {
+  assert.deepEqual(canFinishWithout(five(['d', 'e']), 'a').without, ['d', 'e']);
+  const g = five(['c', 'd', 'e']);
+  assert.equal(canFinishWithout(g, 'a'), null);
+  for (const k of ['a', 'b']) hear(g, k, { t: 'finish', without: ['c', 'd', 'e'], n: 1 });
+  assert.deepEqual(finishedWithout(g), []);
+});
+
+test('judges can tap again when somebody else goes quiet, in any arrival order', () => {
+  const g = five(['e']);
+  for (const k of ['a', 'b', 'c', 'd']) hear(g, k, { t: 'finish', without: ['e'], n: 1 });
+  assert.deepEqual(finishedWithout(g), ['e']);
+  for (const k of ['a', 'b', 'c']) hear(g, k, { t: 'answer', answer: {} });
+  const note = finishNote(g, 'a');
+  assert.deepEqual(note.without, ['e', 'd']); assert.equal(note.n, 2);
+  for (const k of ['a', 'b', 'c']) hear(g, k, note);
+  hear(g, 'b', { t: 'finish', without: ['e'], n: 1 });
+  assert.deepEqual(finishedWithout(g).sort(), ['d', 'e']);
+});
+
+test('taps that name different people do not add up', () => {
+  const g = five(['d', 'e']);
+  for (const k of ['a', 'b']) hear(g, k, { t: 'finish', without: ['d', 'e'], n: 1 });
+  for (const k of ['c', 'd']) hear(g, k, { t: 'finish', without: ['e'], n: 1 });
+  assert.deepEqual(finishedWithout(g), []);
+  assert.deepEqual(stillToTap(g, 'a'), ['c']);
+});
+
+test('a slow phone that says it is still here is not left out, but cannot stall for ever', async () => {
+  const { g } = await cQuiet();
+  const offer = (lastHeard, now) => canFinishWithout(g, 'a', stillThere({ c: lastHeard }, 0, now))?.names ?? null;
+  assert.equal(offer(0, QUIET_MS - 1), null);
+  assert.deepEqual(offer(0, QUIET_MS), ['Judge c']);
+  assert.equal(offer(QUIET_MS, QUIET_MS + 5000), null);
+  assert.deepEqual(offer(STALL_MS, STALL_MS), ['Judge c']);
+});
+
+test('only the silent phone is offered when another is merely slow', () => {
+  const g = five(['d', 'e']);
+  assert.deepEqual(canFinishWithout(g, 'a', k => k === 'd').without, ['e']);
 });

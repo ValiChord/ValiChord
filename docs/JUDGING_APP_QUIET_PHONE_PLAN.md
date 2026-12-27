@@ -1,6 +1,6 @@
 # When a judge's phone goes quiet: one-page plan
 
-**Status:** plan, 2026-12-26. Steps 1 and 2 of the build order are done, on pretend phones on one PC. Finishing the check without a quiet phone (steps 3 and 4) is not built. Part of the [judging app plan](JUDGING_APP_PLAN.md).
+**Status:** plan, 2026-12-26. Steps 1 to 3 of the build order are done, on pretend phones on one PC. Saving the permanent record without a quiet phone (step 4) is not built. Part of the [judging app plan](JUDGING_APP_PLAN.md).
 
 ## The idea
 
@@ -33,8 +33,9 @@ The app never says a judge "left". A phone can only tell that it has heard nothi
 1. **A lock counts only when everyone holds their piece.** Until then the screen says "locking".
 2. **Pieces are handed in every time**, straight after the list of locks is fixed, not only when a phone is quiet. Then nobody has to decide who is missing, and going quiet on purpose gains nothing.
 3. **Opening early takes everybody else together:** all the other judges and the organiser.
-4. **Finishing the check without a phone needs a tap from every remaining judge.** The organiser cannot do it alone.
-5. **A late check is still shown**, marked "late". If it disagrees, the screen says so, so nobody can bury an awkward answer by calling a phone quiet.
+4. **Finishing the check without a phone needs a tap from every remaining judge.** The organiser cannot do it alone. More than half the judges must remain (2 of 3, 3 of 4, 3 of 5, 6 of 10), so two separate groups can never both finish.
+5. **Slow is not quiet.** The tap is offered only after 15 seconds of silence. A phone that is behind tells the others it is still here, which holds the offer back for up to a minute.
+6. **A late check is still shown**, marked "late". If it disagrees, the screen says so, so nobody can bury an awkward answer by calling a phone quiet.
 
 ## The permanent record
 
@@ -51,13 +52,18 @@ Instead, the remaining phones start a **second, smaller round** for the same con
 
 - **Two quiet phones before opening.** Each lacks the other's piece, so neither sheet opens. The app shows the scores it has and names no winner. Needing fewer pieces would fix this, but would let a smaller group peek.
 - **The organiser's phone dies.** If all the scores are open, every judge still has them and can see the totals. Before that, the contest starts again. A stand-in organiser is a later job.
+- **Too few judges left.** If half or more go quiet after the scores open, there is no tap to finish. Everyone still has the scores and totals, but the check stays unfinished.
+- **A phone that comes back much later.** Notes are retried for about 30 seconds. After that a returning phone has missed some, and nothing sends them again yet.
+- **Judges who hear different things.** If Judge 3's check reaches Judge 1 but not Judge 2, only Judge 2 sees the button, so it does not finish until the notes or the permanent record get through.
 - **A wrong piece handed in.** The sheet will not open. The phones can tell whose piece was wrong if each piece's fingerprint is sent with the lock, so it should be.
 
 ## Tried so far
 
 - **The pieces alone:** 2,000 missing sheets out of 2,000 were rebuilt and passed our existing contest check unchanged. With one piece missing, all 2,000 stayed shut.
 - **Between pretend phones:** a judge who goes quiet after locking, one who vanishes after seeing the others' scores, and one whose phone is really switched off all still had their scores counted. Two quiet judges, or a wrong piece, gave no winner; the wrong piece's sender was named.
-- **Five judges** also worked. The permanent record took 17 to 19 seconds, against anything from 5 to 20 with three, so there are too few runs to say how much more judges slow it down. All the phones shared one PC. Ten judges has not been tried.
+- **The tap to finish:** it worked when a judge went quiet, sealed a check but never opened it, or really switched off. When one judge did not tap, nothing finished. A late check was shown on every phone, whether or not it agreed, and did not change the result.
+- **A fault found and fixed:** the first version offered the tap after 5 seconds, and a living phone about 10 seconds behind was left out. Now it takes 15 seconds of silence, and a judge 22 seconds late was waited for. These times are guesses until tried on real phones.
+- **Five judges** also worked. The permanent record took 13 to 39 seconds after the announcement, against 5 to 20 with three. It varies a lot, but five does look slower. All the phones shared one PC. Ten judges has not been tried.
 
 ## Build order: stop at any step that fails
 
