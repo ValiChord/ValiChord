@@ -5,7 +5,7 @@ Plan: [docs/JUDGING_APP_PLAN.md](../docs/JUDGING_APP_PLAN.md). There is no app y
 | Part | What it does |
 |---|---|
 | `courier/` | A small Holochain module that passes short notes straight from one phone to another. It sits beside ValiChord's rules, changes none of them, and writes nothing to the shared network. |
-| `contest-notes.mjs` | What a phone may believe from those notes: seal every answer, open only when all seals are held, then check against the permanent record. |
+| `contest-notes.mjs` | What a phone may believe from those notes: seal every answer, open only when all seals are held (or everyone left has tapped to finish without a quiet phone), then check against the permanent record. |
 | `key-pieces.mjs` | The locked copy of each scoresheet, and the cutting of its key into pieces. A judge's locked scores still count if their phone goes quiet. |
 | `pretend-phones/` | An organiser and three judges (or more), each with its own Holochain, playing whole contests. Also plays the cheats. |
 
@@ -29,7 +29,7 @@ The last line needs three settings, listed at the top of `room.mjs`.
 ## Known limits
 
 - Every pretend phone runs on one PC, so distance, weak signal and sleeping phones are not tested.
-- If a judge's phone goes quiet after locking, its scores still count, but the check is left unfinished: finishing without it is steps 3 and 4 of the [quiet-phone plan](../docs/JUDGING_APP_QUIET_PHONE_PLAN.md).
+- If a judge's phone goes quiet after locking, its scores still count, and the other judges can tap to finish the check without it if more than half remain. That contest gets no permanent record yet: that is step 4 of the [quiet-phone plan](../docs/JUDGING_APP_QUIET_PHONE_PLAN.md).
 - If two phones go quiet before opening, neither sheet opens and no winner is named.
 - **3 to 10 judges.** Ten is a choice, not a technical wall. Real panels are mostly three to five, and the more phones there are, the likelier it is that two go quiet: if each has a 1 in 20 chance, that is about 1 contest in 12 with ten judges and 1 in 4 with twenty.
 - Any member of the contest's network can send notes to any other. Notes are limited to 64 KB each, but not in number.

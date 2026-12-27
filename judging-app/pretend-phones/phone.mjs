@@ -120,7 +120,9 @@ async function join({ seed, organiser }) {
   }
 }
 
-const contests = new Map();
+const contests = new Map(), heardAt = {}, waitingSince = {};
+/** Is this judge's phone still sending notes, or not silent for long enough yet? */
+const alive = cid => N.stillThere(heardAt[cid] ?? {}, waitingSince[cid] ?? Date.now(), Date.now());
 const contest = cid => contests.get(cid) ?? contests.set(cid, N.newContest()).get(cid);
 function heard(from, m) {
   if (m?.t === 'hello') {
@@ -131,6 +133,7 @@ function heard(from, m) {
   } else if (typeof m?.cid === 'string') {
     const g = contest(m.cid), isNew = m.t === 'roster' && !g.card;
     N.hear(g, from, m);
+    (heardAt[m.cid] ??= {})[from] = Date.now();
     if (isNew && role !== 'researcher') {
       const stop = watchForSilence(m.cid, g);
       judge(m.cid, g).catch(e => say('FAULT', { cid: m.cid, e: e.message })).finally(stop);
@@ -140,9 +143,9 @@ function heard(from, m) {
 }
 
 // ── A contest ───────────────────────────────────────────────────────────────
-let trick = 'honest', dies = false;
+let trick = 'honest', dies = false, muted = false;
 /** Games where somebody goes quiet: do not sit out the full waits. */
-const patience = ms => (/quiet|vanish|wrong piece|dies/.test(trick) ? Math.min(ms, 9000) : ms);
+const patience = ms => (/finish|late|tap/.test(trick) ? Math.min(ms, 40000) : /quiet|vanish|wrong piece|dies/.test(trick) ? Math.min(ms, 9000) : ms);
 /** Is this phone the one that goes quiet in this game? The last judge, or the last two. */
 const goesQuiet = g => /quiet|vanish|wrong piece/.test(trick)
   && g.card.judges.slice(trick === 'two go quiet' ? -2 : -1).some(j => j.key === myKey);
@@ -158,24 +161,58 @@ const sheetsOf = g => g.card.judges.map(j => g.sheets[j.key]).filter(Boolean);
 const isOpen = async ext => JSON.stringify(await quiet('attestation_coordinator', 'get_current_phase', ext))?.includes('RevealOpen');
 const outcomeName = o => o?.type ?? (typeof o === 'string' ? o : Object.keys(o ?? {})[0]);
 
-/** Names anyone this phone has been waiting for more than a few seconds. Returns a stop button. */
+/** Names anyone this phone has been waiting for more than a few seconds, and offers the tap to finish. Returns a stop button. */
 function watchForSilence(cid, g) {
-  let last = null, since = Date.now(), shown = false;
+  let last = null, since = Date.now(), shown = false, offered = '', beat = 0;
   const timer = setInterval(() => {
     const w = N.waitingFor(g), now = JSON.stringify(w);
-    if (now !== last) { last = now; since = Date.now(); shown = false; }
+    if (now !== last) { last = now; since = waitingSince[cid] = Date.now(); shown = false; }
     if (w && !shown && Date.now() - since > 5000) { shown = true; say('waiting for', { cid, ...w }); }
+    // The others are waiting for me: let them know this phone is alive.
+    if (w?.names.includes(me) && !muted && Date.now() - beat > 3000) {
+      beat = Date.now();
+      tell([...g.card.judges.map(j => j.key), g.organiser], { t: 'here', cid });
+    }
+    const offer = N.canFinishWithout(g, myKey, alive(cid));
+    if (offer && offered !== String(offer.without)) { offered = String(offer.without); say('button', { cid, finishWithout: offer.names }); }
   }, 500);
   return () => clearInterval(timer);
+}
+
+/** The judge taps "finish without them". */
+function tapFinish(cid) {
+  const g = contest(cid), note = N.finishNote(g, myKey, alive(cid));
+  if (!note) return;
+  N.hear(g, myKey, note);
+  tell([...g.card.judges.map(j => j.key), g.organiser], note);
+  say('taps finish', { cid, stillToTap: N.stillToTap(g, myKey) });
+  wake();
 }
 
 /** Shows the quick result as soon as every judge's answer has arrived by note. */
 async function showQuick(cid, g) {
   let r;
   await until(async () => { r = await N.quickResult(g, cid); return r.state !== 'waiting'; }, patience(60000));
-  if (r.state === 'checked') say('quick result', { cid, agreed: r.agreed, outcomes: r.outcomes });
+  if (r.state === 'checked') {
+    const { state, late, ...shown } = r;
+    say('quick result', { cid, ...shown });
+    if (r.without) {
+      await until(async () => { r = await N.quickResult(g, cid); return r.late?.length === r.without?.length; }, 20000);
+      for (const l of r.late ?? []) say('late check', { cid, ...l });
+    }
+  }
   else if (r.state === 'caught') say('CAUGHT', { cid, why: r.why });
   else say('quick result INCOMPLETE', { cid, sealed: r.sealed, opened: r.opened, of: r.of });
+}
+
+/**
+ * Waits for the network to open the round. False if the judges finished without
+ * somebody: the round asked for more checkers than are left, so it stays shut.
+ */
+async function opens(cid, g, ext, ms) {
+  const how = await need(async () => ((await isOpen(ext)) ? 'open' : N.finishedWithout(g).length && 'short'), 'the opening', ms);
+  if (how === 'short') say('no permanent record yet', { cid });
+  return how === 'open';
 }
 
 /** Waits for the permanent record, checks the quick answers against it, saves the file. */
@@ -253,7 +290,7 @@ async function organise(cid, entries) {
   tell(keys.filter(k => k !== last), { t: 'announce', cid, said: g.said });
   if (last) tell([last], { t: 'announce', cid, said: lie });
   showQuick(cid, g);
-  await need(() => isOpen(ext), 'the opening', trick === 'two stories' ? 10000 : patience(60000));
+  if (!await opens(cid, g, ext, trick === 'two stories' ? 10000 : patience(60000))) return;
   await engine('/reveal', { external_hash_b64, metrics });
   await finish(cid, g, ext);
 }
@@ -299,12 +336,19 @@ async function judge(cid, g) {
 
   // My own check, then the quick exchange: seal, hold every seal, only then open.
   const said = { list: g.list, opened: sheetsOf(g), announced: g.said };
-  const { outcome } = await K.checkContest(said, hash);
+  let { outcome } = await K.checkContest(said, hash);
+  const straggler = /late/.test(trick) && myKey === keys.at(-1);
+  muted = straggler; // out of signal: not even "still here" gets through
+  if (straggler) await need(() => N.finishedWithout(g).length, 'the others to finish without me', 40000);
+  muted = false;
+  if (trick === 'slow but here' && myKey === keys.at(-1)) await nap(22000);
+  if (straggler && trick === 'late and different') outcome = 'UnableToAssess';
   say('checks', { cid, outcome, totals: g.said.totals });
   const { lockNote, openNote } = await N.sealAnswer(g, cid, myKey, outcome);
   N.hear(g, myKey, lockNote);
   const send = trick === 'two answers' && myKey === keys[0] ? await twoFaced(cid, g, others) : note => tell(others, note);
   send(lockNote, 'lockNote');
+  if (/^seals and stops/.test(trick) && myKey === keys.at(-1)) { say('goes quiet', { cid }); return; }
   const quick = showQuick(cid, g);
   await need(() => N.allAnswersSealed(g), 'every sealed answer', patience(60000));
   if ((await N.toldDifferently(g)).length) { await quick; return; }
@@ -312,12 +356,14 @@ async function judge(cid, g) {
   if (trick === 'changes mind' && myKey === keys[0]) tell(others, { ...openNote, answer: { ...openNote.answer, outcome: 'UnableToAssess' } });
   else send(openNote, 'openNote');
 
-  // The permanent record, at the network's own pace.
+  // The permanent record, at the network's own pace. It cannot open without
+  // the quiet phone; the smaller second round is not built yet.
+  if (N.finishedWithout(g).length) { say('no permanent record yet', { cid }); return; }
   if (keys.at(-1) === myKey) {
     await need(async () => (await quiet('attestation_coordinator', 'get_commitment_anchor_hashes', ext))?.length >= keys.length - 1, 'the other seals', 60000, 5);
   }
   await engine('/commit', { external_hash_b64, discipline: DISCIPLINE, contest: said });
-  await need(() => isOpen(ext), 'the opening', 60000);
+  if (!await opens(cid, g, ext, patience(60000))) return;
   await engine('/reveal', { external_hash_b64 });
   if (keys[0] === myKey) {
     await need(async () => (await quiet('attestation_coordinator', 'get_attestations_for_request', ext))?.length >= keys.length, 'all recorded answers');
@@ -332,6 +378,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (c.dies) dies = true;
   if (c.scan) join(c.scan).catch(fault);
   if (c.start) organise(c.cid, c.start).catch(fault);
+  if (c.tap) tapFinish(c.cid);
   if (c.off) switchOff();
 });
 

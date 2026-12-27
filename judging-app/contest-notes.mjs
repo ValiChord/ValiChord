@@ -20,6 +20,7 @@ export const MIN_JUDGES = 3, MAX_JUDGES = 10;
 export const newContest = () => ({
   card: null, organiser: null, list: null, said: null,
   locks: {}, myPieces: {}, holding: {}, sheets: {}, handedIn: {}, rebuilt: {}, answerLocks: {}, answers: {},
+  taps: {}, without: [],
 });
 
 const judgeKeys = g => g.card.judges.map(j => j.key);
@@ -52,6 +53,10 @@ export function hear(g, from, m) {
     case 'pieces': g.handedIn[from] ??= m.pieces; break;
     case 'answer-lock': g.answerLocks[from] ??= { f: m.f, said: m.said }; break;
     case 'answer': g.answers[from] ??= m.answer; break;
+    case 'finish':
+      // A judge may tap again when somebody else goes quiet. Notes can arrive out of order: highest number wins.
+      if (Array.isArray(m.without) && Number.isSafeInteger(m.n) && !(g.taps[from]?.n >= m.n)) g.taps[from] = { without: m.without, n: m.n };
+      break;
     case 'list': if (from === g.organiser) g.list ??= m.list; break;
     case 'announce': if (from === g.organiser) g.said ??= m.said; break;
   }
@@ -67,15 +72,16 @@ export function hear(g, from, m) {
  */
 export function waitingFor(g) {
   if (!g.card) return null;
-  const missing = notes => judgeKeys(g).filter(k => !notes[k]).map(k => nameOf(g, k));
+  const missing = (notes, but = []) => judgeKeys(g).filter(k => !notes[k] && !but.includes(k)).map(k => nameOf(g, k));
+  const without = finishedWithout(g);
   const steps = [
     [missing(g.locks), 'to lock their scores'],
     [[...judgeKeys(g), g.organiser].filter(k => !g.holding[k]).map(k => nameOf(g, k)), 'to confirm the locks'],
     [g.list ? [] : ['the organiser'], 'to publish the locked list'],
     [missing(g.sheets), 'to open their scores'],
     [g.said ? [] : ['the organiser'], 'to announce the result'],
-    [missing(g.answerLocks), 'to check the result'],
-    [missing(g.answers), 'to open their check'],
+    [missing(g.answerLocks, without), 'to check the result'],
+    [missing(g.answers, without), 'to open their check'],
   ];
   const [names, step] = steps.find(([n]) => n.length) ?? [];
   return names ? { names, step } : null;
@@ -147,13 +153,84 @@ export async function sealAnswer(g, contest, key, outcome) {
     openNote: { t: 'answer', cid: contest, answer } };
 }
 
-/** True once every judge's sealed answer is held. Never open an answer before this. */
-export const allAnswersSealed = g => !!g.card && judgeKeys(g).every(k => g.answerLocks[k]);
+/**
+ * True once every judge's sealed answer is held, leaving out only judges that
+ * everyone else agreed to finish without. Never open an answer before this.
+ */
+export function allAnswersSealed(g) {
+  if (!g.card) return false;
+  const without = finishedWithout(g);
+  return judgeKeys(g).every(k => g.answerLocks[k] || without.includes(k));
+}
+
+// ── Finishing without a quiet phone ─────────────────────────────────────────
+// Only for the last step, checking the result: every score is already open, so
+// leaving a phone out here cannot change who won.
+
+/** More than half the judges must remain, so two separate groups can never both finish. */
+const enoughWithout = (g, without) => (judgeKeys(g).length - without.length) * 2 > judgeKeys(g).length;
+
+/**
+ * Keys of the judges this contest was finished without, or [] if it was not.
+ * Counts only when EVERY other judge has tapped to leave out exactly the same
+ * people. The organiser has no say. Once settled it can only grow.
+ */
+export function finishedWithout(g) {
+  if (!g.card) return [];
+  const keys = judgeKeys(g);
+  for (const { without } of keys.map(k => g.taps[k]).filter(Boolean)) {
+    const out = keys.filter(k => without.includes(k)), rest = keys.filter(k => !out.includes(k));
+    if (out.length !== without.length || out.length <= g.without.length || !enoughWithout(g, out)) continue;
+    if (!g.without.every(k => out.includes(k))) continue;
+    if (rest.every(k => g.taps[k]?.without.length === out.length && out.every(o => g.taps[k].without.includes(o)))) g.without = out;
+  }
+  return g.without;
+}
+
+/**
+ * Who this judge could offer to finish without: the judges it has not heard
+ * from at the checking step. Null when there is nobody, when it is too early,
+ * or when too few judges would be left.
+ * `seemsAlive(key)` spares a phone that is only slow: see `stillThere`.
+ */
+export function canFinishWithout(g, me, seemsAlive = () => false) {
+  if (!g.card || !g.said || !g.answerLocks[me]) return null;
+  const out = finishedWithout(g), rest = judgeKeys(g).filter(k => !out.includes(k));
+  const unsealed = rest.filter(k => !g.answerLocks[k]);
+  const quiet = (unsealed.length ? unsealed : rest.filter(k => !g.answers[k])).filter(k => k === me || !seemsAlive(k));
+  const without = [...out, ...quiet];
+  if (!quiet.length || quiet.includes(me) || !enoughWithout(g, without)) return null;
+  return { without, names: without.map(k => nameOf(g, k)) };
+}
+
+/**
+ * How long to wait before offering to finish without a phone. A living phone
+ * that is behind sends "still here" notes, which hold the offer back; but not
+ * for ever, or one judge could stall everybody. Guesses from pretend phones
+ * (living ones ran up to 10 seconds behind), not measured on real ones.
+ */
+export const QUIET_MS = 15000, STALL_MS = 60000;
+export const stillThere = (lastHeard, waitingSince, now) => key =>
+  now - waitingSince < STALL_MS && now - Math.max(lastHeard[key] ?? 0, waitingSince) < QUIET_MS;
+
+/** The note a tap sends, or null if this judge has nobody to finish without. */
+export function finishNote(g, me, seemsAlive) {
+  const offer = canFinishWithout(g, me, seemsAlive);
+  return offer && { t: 'finish', cid: g.card.cid, without: offer.without, n: (g.taps[me]?.n ?? 0) + 1 };
+}
+
+/** Names of judges whose tap is still needed after mine, or [] if I have not tapped or it is settled. */
+export function stillToTap(g, me) {
+  const mine = g.taps[me]?.without;
+  if (!g.card || !mine || mine.length <= finishedWithout(g).length) return [];
+  const agrees = k => g.taps[k]?.without.length === mine.length && mine.every(o => g.taps[k].without.includes(o));
+  return judgeKeys(g).filter(k => !mine.includes(k) && !agrees(k)).map(k => nameOf(g, k));
+}
 
 /** Names of judges who were told a different result from the one this phone was told. */
 export async function toldDifferently(g) {
-  const mine = await fingerprint(g.said);
-  return judgeKeys(g).filter(k => g.answerLocks[k] && g.answerLocks[k].said !== mine).map(k => nameOf(g, k));
+  const mine = await fingerprint(g.said), without = finishedWithout(g);
+  return judgeKeys(g).filter(k => !without.includes(k) && g.answerLocks[k] && g.answerLocks[k].said !== mine).map(k => nameOf(g, k));
 }
 
 /**
@@ -161,27 +238,42 @@ export async function toldDifferently(g) {
  *   { state: 'waiting', sealed, opened, of }   some answers not in yet
  *   { state: 'caught', why }                   somebody's notes do not add up
  *   { state: 'checked', agreed, outcomes }     every judge's phone has answered
+ *   { ..., without, by, of, late }             the same, finished without somebody
+ *
+ * `late` lists checks from the judges left out: { name, outcome, agrees } or
+ * { name, problem }. They never change `agreed`, and must always be shown.
  */
 export async function quickResult(g, contest) {
   if (!g.card || !g.list || !g.said) return { state: 'waiting', sealed: 0, opened: 0, of: g.card?.judges.length ?? 0 };
-  const keys = judgeKeys(g);
+  const out = finishedWithout(g), everyone = judgeKeys(g), keys = everyone.filter(k => !out.includes(k));
   const different = await toldDifferently(g);
   if (different.length) return { state: 'caught', why: 'the organiser told judges different results' };
 
   const list = await fingerprint(g.list), said = await fingerprint(g.said);
-  for (const k of keys) {
+  /** What is wrong with this judge's answer, or null. */
+  const problemWith = async k => {
     const a = g.answers[k], lock = g.answerLocks[k];
-    if (!a || !lock) continue;
-    if (await fingerprint(a) !== lock.f) return { state: 'caught', why: `${nameOf(g, k)} opened a different answer from the one they sealed` };
-    if (a.contest !== contest || a.key !== k || a.list !== list || a.said !== said) {
-      return { state: 'caught', why: `${nameOf(g, k)}'s answer is not about this contest` };
-    }
+    if (await fingerprint(a) !== lock.f) return `${nameOf(g, k)} opened a different answer from the one they sealed`;
+    if (out.includes(k) && a.said !== said) return `${nameOf(g, k)} was told a different result`;
+    if (a.contest !== contest || a.key !== k || a.list !== list || a.said !== said) return `${nameOf(g, k)}'s answer is not about this contest`;
+    return null;
+  };
+  for (const k of keys) {
+    const why = g.answers[k] && g.answerLocks[k] ? await problemWith(k) : null;
+    if (why) return { state: 'caught', why };
   }
   const sealed = keys.filter(k => g.answerLocks[k]).length;
   const opened = keys.filter(k => g.answerLocks[k] && g.answers[k]).length;
-  if (opened < keys.length) return { state: 'waiting', sealed, opened, of: keys.length };
+  if (opened < keys.length) return { state: 'waiting', sealed, opened, of: everyone.length };
   const outcomes = keys.map(k => g.answers[k].outcome);
-  return { state: 'checked', agreed: new Set(outcomes).size === 1, outcomes };
+  const result = { state: 'checked', agreed: new Set(outcomes).size === 1, outcomes };
+  if (!out.length) return result;
+  const late = [];
+  for (const k of out.filter(k => g.answers[k] && g.answerLocks[k])) {
+    const problem = await problemWith(k), { outcome } = g.answers[k];
+    late.push(problem ? { name: nameOf(g, k), problem } : { name: nameOf(g, k), outcome, agrees: outcomes.every(o => o === outcome) });
+  }
+  return { ...result, without: out.map(k => nameOf(g, k)), by: keys.length, of: everyone.length, late };
 }
 
 /**
