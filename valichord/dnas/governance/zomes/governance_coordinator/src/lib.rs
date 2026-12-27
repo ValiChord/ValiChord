@@ -601,6 +601,9 @@ fn write_harmony_record(
     // the validators' signed attestations state it. Peers check both against exactly
     // these sources, so neither is this writer's choice.
     let network_name = DnaProperties::try_from_dna_properties()?.network_name;
+    let request_hash = attestation_evidence
+        .first()
+        .and_then(|ev| ev.attestation.request_action_hash.clone());
     let researcher_hardware = attestation_evidence
         .first()
         .and_then(|ev| ev.attestation.request_researcher_hardware.clone());
@@ -629,7 +632,7 @@ fn write_harmony_record(
     // attestation) due to Holochain's reentrant-cell block.  The idempotency retry in
     // check_and_create_harmony_record calls issue_badge_if_missing to repair.
     if let Some(badge_type) = evaluate_badge(&agreement_level, validator_count) {
-        if let Err(e) = try_issue_badge(request_ref.clone(), record_hash.clone(), badge_type) {
+        if let Err(e) = try_issue_badge(request_ref.clone(), request_hash, record_hash.clone(), badge_type) {
             warn!("write_harmony_record: badge deferred (reentrant call — will retry via issue_badge_if_missing): {e}");
         }
     }
@@ -1033,12 +1036,11 @@ fn discipline_anchor(discipline: &Discipline) -> ExternResult<EntryHash> {
 /// • Missing badge (no StudyToBadge link): full creation via try_issue_badge with one
 ///   retry on transient cross-DNA call failure (Err return from try_issue_badge).
 ///
-/// No-ops ONLY when the quorum doesn't meet a badge threshold (a correct outcome) or
-/// the ValidationRequest genuinely doesn't exist.
+/// No-ops ONLY when the quorum doesn't meet a badge threshold (a correct outcome).
 ///
-/// ⚠️ Returns `Err` — it does NOT no-op — when the HarmonyRecord cannot be fetched or
-/// decoded. Those are transient and repairable, and silently succeeding on them is
-/// what left rounds permanently badge-less. The caller treats `Err` as a warning, so
+/// ⚠️ Returns `Err` — it does NOT no-op — when the HarmonyRecord or the
+/// ValidationRequest cannot be fetched or decoded. Those are transient and
+/// repairable, and silently succeeding on them is what left rounds permanently badge-less. The caller treats `Err` as a warning, so
 /// the round still finalises; the failure is simply no longer invisible.
 fn issue_badge_if_missing(
     request_ref: &ExternalHash,
@@ -1121,42 +1123,52 @@ fn issue_badge_if_missing(
         );
         return Ok(());
     };
-    // Retry once — try_issue_badge returns Err on transient cross-DNA failure (cell
-    // busy on first attempt), Ok(()) when the ValidationRequest genuinely doesn't exist.
-    let result = try_issue_badge(request_ref.clone(), record_hash.clone(), badge_type.clone());
+    let request_hash = harmony
+        .attestation_evidence
+        .first()
+        .and_then(|ev| ev.attestation.request_action_hash.clone());
+    // Retry once — try_issue_badge returns Err when the ValidationRequest cannot be
+    // read (cell busy on first attempt, or the record has not arrived yet).
+    let result = try_issue_badge(
+        request_ref.clone(), request_hash.clone(), record_hash.clone(), badge_type.clone(),
+    );
     if result.is_err() {
-        return try_issue_badge(request_ref.clone(), record_hash.clone(), badge_type);
+        return try_issue_badge(request_ref.clone(), request_hash, record_hash.clone(), badge_type);
     }
     result
 }
 
 /// Write a ReproducibilityBadge entry and its two index links.
 ///
-/// Returns Err if the attestation cross-DNA call itself failed (transient — the caller
-/// can retry).  Returns Ok(()) when the call succeeded but no ValidationRequest was
-/// found (permanent — retrying would loop forever).
+/// The badge goes to the author of the request the round's validators answered:
+/// `request_hash` is the hash they each signed, which peers checked against their
+/// commitment. Looking the study up by its data hash instead let a second, copied
+/// submission collect the badge (found 2026-12-27).
+///
+/// Returns Err if that request cannot be read yet — the caller can retry.
 /// Mis-attributing a badge to a validator pubkey is worse than skipping issuance.
 fn try_issue_badge(
     request_ref: ExternalHash,
+    request_hash: Option<ActionHash>,
     record_hash: ActionHash,
     badge_type: BadgeType,
 ) -> ExternResult<()> {
-    // call_attestation_zome_opt wraps call_other_role_opt which returns Ok(None) on any
-    // ZomeCallResponse non-Ok (Unauthorized, Error, etc.) and Ok(Some(v)) on success.
-    // Distinguish the two Ok cases so callers can retry on transient failures.
-    let issued_to: AgentPubKey = match call_attestation_zome_opt::<_, Option<Record>>(
-        "get_validation_request_for_data_hash",
-        request_ref.clone(),
-    )? {
-        // Cross-DNA call returned no result — cell busy (reentrant call) or not yet init.
-        None => return Err(wasm_error!(WasmErrorInner::Guest(
-            "try_issue_badge: attestation cross-call returned no result \
-             (cell busy or not yet initialised)".to_string()
-        ))),
-        // Call succeeded but no ValidationRequest exists — cannot attribute badge.
-        Some(None) => return Ok(()),
-        Some(Some(record)) => record.action().author().clone(),
-    };
+    // validate() refuses a HarmonyRecord whose attestations do not state this.
+    let request_hash = request_hash.ok_or_else(|| wasm_error!(WasmErrorInner::Guest(
+        "try_issue_badge: the round's attestations do not name their ValidationRequest".into()
+    )))?;
+    let issued_to: AgentPubKey = call_attestation_zome_opt::<_, Option<Record>>(
+        "get_validation_request",
+        request_hash,
+    )?
+    .flatten()
+    .ok_or_else(|| wasm_error!(WasmErrorInner::Guest(
+        "try_issue_badge: the ValidationRequest is not readable yet (attestation cell busy, \
+         or the record has not arrived)".into()
+    )))?
+    .action()
+    .author()
+    .clone();
     let type_anchor = badge_type_anchor(&badge_type)?;
     let badge = ReproducibilityBadge {
         study_ref:          request_ref.clone(),

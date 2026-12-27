@@ -7,11 +7,11 @@ ValiChord is tested at four layers. Everything above the conductor-free unit tes
 | Unit | `valichord/shared_types` + coordinators | `cargo test` | 38, conductor-free (35 + 3) | Pure outcome functions (`derive_majority_outcome`, `derive_agreement_level`, `evaluate_badge`), joining-certificate tier grants, the commitment encoding, the hardware-digest check, `validator_attestation_pairs` |
 | Integration | `valichord/sweettest_integration/` | Sweettest (Rust, native conductor) | 94 | Zome logic, validation rules, cross-DNA calls, badge issuance |
 | Membrane | `sweettest_integration/tests/membrane_proof.rs` | Sweettest + real Ed25519 issuer | 6 | DNA 3's credentialed membrane — the only tests that do NOT use the dev bypass; since v0.6.6 one check runs at genesis, in every peer's `validate()` and in `init()`, so a bad proof is rejected at install |
-| Immutability + forgery | `immutability_tripwire.rs`, `harmony_record_forgery.rs`, `validator_tier_forgery.rs`, `reveal_phase_forgery.rs`, `supersession_forgery.rs` (in `sweettest_integration/tests/`) | Sweettest + `--features test_utils` | 19 (15 + 1 + 1 + 1 + 1) | That the integrity zomes REJECT forbidden updates and deletes, forged HarmonyRecords, self-assigned validator tiers, an early RevealOpen marker or a mis-pointed researcher reveal, and supersession links made in a role their author does not hold |
+| Immutability + forgery | `immutability_tripwire.rs`, `harmony_record_forgery.rs`, `validator_tier_forgery.rs`, `reveal_phase_forgery.rs`, `supersession_forgery.rs`, `duplicate_request.rs` (in `sweettest_integration/tests/`) | Sweettest + `--features test_utils` | 20 (15 + 1 + 1 + 1 + 1 + 1) | That the integrity zomes REJECT forbidden updates and deletes, forged HarmonyRecords, self-assigned validator tiers, an early RevealOpen marker or a mis-pointed researcher reveal, and supersession links made in a role their author does not hold; and that a copied submission does not take over a study |
 | Browser E2E | `valichord-ui/tests/e2e/` | Playwright + real conductor | 6 | The real Svelte UI driving real zome calls in a real browser |
 | Performance | `valichord/wind-tunnel/` | Wind-Tunnel (Rust) | 5 scenarios | Throughput, DHT propagation latency, load behaviour |
 
-**Totals: 163 automated tests, none skipped — 119 sweettest (including 19 tripwire/forgery tests and 6 membrane-proof), 38 Rust unit, 6 Playwright browser e2e. All run in CI on every push to `main` and every PR into it that changes code** (documentation-only changes skip the matrix — see `paths-ignore` in `tests.yml`). Counted from the source on 2026-10-27; the 38 unit tests were also run that day (35 + 3 passed).
+**Totals: 164 automated tests, none skipped — 120 sweettest (including 20 tripwire/forgery tests and 6 membrane-proof), 38 Rust unit, 6 Playwright browser e2e. All run in CI on every push to `main` and every PR into it that changes code** (documentation-only changes skip the matrix — see `paths-ignore` in `tests.yml`). Counted from the source on 2026-10-27; the 38 unit tests were also run that day (35 + 3 passed).
 
 > **The Tryorama suite (TypeScript, 92 tests) was retired on 2026-08-03**, not lost. Upstream `@holochain/tryorama` is unmaintained and will not support Holochain 0.7. Roughly 69 of its tests were already duplicated in sweettest; every unique one was ported and run green *before* the suite was deleted. That audit found three guards with no working coverage at all — the conflict-of-interest rule, DNA 2's cross-agent privacy, and `link_agent_identity`'s signature checks — each now covered by a test that has been **seen to fail**. The headline count drops because a suite of duplicates was removed, not because coverage did.
 
@@ -52,6 +52,7 @@ VALICHORD_DNA_DIR=../workdir-test ./run-sweettest.sh harmony_record_forgery
 VALICHORD_DNA_DIR=../workdir-test ./run-sweettest.sh validator_tier_forgery
 VALICHORD_DNA_DIR=../workdir-test ./run-sweettest.sh reveal_phase_forgery
 VALICHORD_DNA_DIR=../workdir-test ./run-sweettest.sh supersession_forgery
+VALICHORD_DNA_DIR=../workdir-test ./run-sweettest.sh duplicate_request
 
 # Browser e2e (6 tests, ~1.5 min once built; needs the packed hApp + chromium)
 cd valichord-ui && npm install

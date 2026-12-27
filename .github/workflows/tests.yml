@@ -383,7 +383,7 @@ jobs:
   # ⚠️ Runs on ALL branches since 2026-08-03. It was v0.7.0-only, which would have
   # silently switched it off at merge — and with Tryorama retired it is the ONLY
   # test anywhere proving the integrity zomes reject forbidden updates and deletes.
-  # 19 tests (15 tripwires + 4 forgery), ~90 min or more. Proven able to fail:
+  # 20 tests (15 tripwires + 4 forgery + 1 duplicate request), ~90 min or more. Proven able to fail:
   # two negative controls, 2026-07-30 and 2026-08-03, both made a forbidden write
   # SUCCEED and both were caught here.
   tripwire:
@@ -486,6 +486,6 @@ jobs:
         working-directory: valichord/sweettest_integration
         env:
           VALICHORD_DNA_DIR: ../workdir-test
-        # harmony_record_forgery (#11), validator_tier_forgery (#8), reveal_phase_forgery (#51, #53) and supersession_forgery (backlog 01) need the same
+        # harmony_record_forgery (#11), validator_tier_forgery (#8), reveal_phase_forgery (#51, #53), supersession_forgery (backlog 01) and duplicate_request need the same
         # test_utils build, so they ride here.
-        run: cargo test --test immutability_tripwire --test harmony_record_forgery --test validator_tier_forgery --test reveal_phase_forgery --test supersession_forgery -- --test-threads=1
+        run: cargo test --test immutability_tripwire --test harmony_record_forgery --test validator_tier_forgery --test reveal_phase_forgery --test supersession_forgery --test duplicate_request -- --test-threads=1

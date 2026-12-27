@@ -654,6 +654,36 @@ pub fn get_validation_request(hash: ActionHash) -> ExternResult<Option<Record>> 
     get(hash, GetOptions::network())
 }
 
+/// The ValidationRequest that owns a study: the FIRST one submitted for its data hash.
+///
+/// submit_validation_request refuses a second one, but that guard is coordinator
+/// code: a member running altered coordinators has the same DNA hash and can write
+/// another StudyToValidation link. Until 2026-12-27 every reader followed the
+/// LATEST link, so such a copy took over the study: the round could no longer
+/// complete, and the badge went to the copier. The first link wins now; the target
+/// hash breaks a tie, so all nodes that hold the same links agree.
+///
+/// ⚠️ This narrows the hole, it does not close it. Link timestamps are asserted by
+/// their author, so a copy can be backdated to its author's previous action. The
+/// real fix is a study identifier bound to the researcher's key, checked by
+/// validate(); that changes the DNA hash.
+fn first_request_for_study(
+    data_hash: &ExternalHash,
+    strategy: GetStrategy,
+) -> ExternResult<Option<ActionHash>> {
+    let study_path = Path::from(format!("study.{}", data_hash))
+        .typed(LinkTypes::StudyToValidation)?;
+    let links = get_links(
+        LinkQuery::try_new(study_path.path_entry_hash()?, LinkTypes::StudyToValidation)?,
+        strategy,
+    )?;
+    Ok(links
+        .into_iter()
+        .filter_map(|l| Some((l.timestamp, l.target.into_action_hash()?)))
+        .min()
+        .map(|(_, hash)| hash))
+}
+
 /// Return the ValidationRequest record for a given data hash (study identifier).
 ///
 /// The path "study.{data_hash}" is written by submit_validation_request.
@@ -663,25 +693,8 @@ pub fn get_validation_request(hash: ActionHash) -> ExternResult<Option<Record>> 
 pub fn get_validation_request_for_data_hash(
     data_hash: ExternalHash,
 ) -> ExternResult<Option<Record>> {
-    let study_path = Path::from(format!("study.{}", data_hash))
-        .typed(LinkTypes::StudyToValidation)?;
-    let links = get_links(
-        LinkQuery::try_new(study_path.path_entry_hash()?, LinkTypes::StudyToValidation)?,
-        GetStrategy::Network,
-    )?;
-    // max_by_key(timestamp) is deterministic under concurrent gossip;
-    // first() is DHT-order-dependent and unreliable if two requests share the same path.
-    match links.iter().max_by_key(|l| l.timestamp) {
-        Some(link) => {
-            let hash = link
-                .target
-                .clone()
-                .into_action_hash()
-                .ok_or(wasm_error!(WasmErrorInner::Guest(
-                    "Invalid StudyToValidation link target".into()
-                )))?;
-            get(hash, GetOptions::network())
-        }
+    match first_request_for_study(&data_hash, GetStrategy::Network)? {
+        Some(hash) => get(hash, GetOptions::network()),
         None => Ok(None),
     }
 }
@@ -808,21 +821,10 @@ pub fn claim_study(request_ref: ExternalHash) -> ExternResult<Option<ActionHash>
 
     // Resolve the ValidationRequest ActionHash from the study path.
     let (vr_action_hash, vr) = {
-        let study_path = Path::from(format!("study.{}", request_ref))
-            .typed(LinkTypes::StudyToValidation)?;
-        let links = get_links(
-            LinkQuery::try_new(study_path.path_entry_hash()?, LinkTypes::StudyToValidation)?,
-            GetStrategy::Network,
-        )?;
-        // max_by_key(timestamp) is deterministic under concurrent gossip;
-        // first() is DHT-order-dependent if two requests share the same path.
-        let link = links.iter().max_by_key(|l| l.timestamp).ok_or_else(|| wasm_error!(WasmErrorInner::Guest(
-            "No ValidationRequest found for this data_hash — submit_validation_request first"
-                .into(),
-        )))?;
-        let hash = link.target.clone().into_action_hash().ok_or_else(|| {
+        let hash = first_request_for_study(&request_ref, GetStrategy::Network)?.ok_or_else(|| {
             wasm_error!(WasmErrorInner::Guest(
-                "StudyToValidation link target is not an ActionHash".into(),
+                "No ValidationRequest found for this data_hash — submit_validation_request first"
+                    .into(),
             ))
         })?;
         let record = match get(hash.clone(), GetOptions::network())? {
@@ -1500,20 +1502,11 @@ pub fn notify_commitment_sealed(
     // researcher always submits the request before validators can claim).
     // Using Local avoids a network round-trip; falls back gracefully to an
     // error if the entry hasn't gossiped yet (caller can retry).
-    let vr_action_hash: ActionHash = {
-        let study_path = Path::from(format!("study.{}", request_ref))
-            .typed(LinkTypes::StudyToValidation)?;
-        let links = get_links(
-            LinkQuery::try_new(study_path.path_entry_hash()?, LinkTypes::StudyToValidation)?,
-            GetStrategy::Local,
-        )?;
-        links.iter().max_by_key(|l| l.timestamp)
-            .and_then(|l| l.target.clone().into_action_hash())
-            .ok_or_else(|| wasm_error!(WasmErrorInner::Guest(
-                "No ValidationRequest found for this study — \
-                 call submit_validation_request before sealing a commitment".into(),
-            )))?
-    };
+    let vr_action_hash: ActionHash = first_request_for_study(&request_ref, GetStrategy::Local)?
+        .ok_or_else(|| wasm_error!(WasmErrorInner::Guest(
+            "No ValidationRequest found for this study — \
+             call submit_validation_request before sealing a commitment".into(),
+        )))?;
 
     // Step 2: write CommitmentAnchor to shared DHT.
     let anchor = CommitmentAnchor {
@@ -1755,16 +1748,7 @@ pub fn publish_researcher_commitment(
         let props = DnaProperties::try_from_dna_properties()?;
         if !props.authorized_joining_certificate_issuer.is_empty() {
             let caller = agent.clone();
-            let study_path = Path::from(format!("study.{}", input.request_ref))
-                .typed(LinkTypes::StudyToValidation)?;
-            let vr_links = get_links(
-                LinkQuery::try_new(study_path.path_entry_hash()?, LinkTypes::StudyToValidation)?,
-                GetStrategy::Network,
-            )?;
-            let researcher = vr_links
-                .iter()
-                .max_by_key(|l| l.timestamp)
-                .and_then(|l| l.target.clone().into_action_hash())
+            let researcher = first_request_for_study(&input.request_ref, GetStrategy::Network)?
                 .and_then(|h| get(h, GetOptions::network()).ok().flatten())
                 .map(|r| r.action().author().clone());
             match researcher {
@@ -1883,16 +1867,8 @@ pub fn reveal_researcher_result(
         let reveal_props = DnaProperties::try_from_dna_properties()?;
         if !reveal_props.authorized_joining_certificate_issuer.is_empty() {
             let caller = agent.clone();
-            let study_path = Path::from(format!("study.{}", input.request_ref))
-                .typed(LinkTypes::StudyToValidation)?;
             // VR was written at study submission (minutes ago) — Local is safe.
-            let vr_links = get_links(
-                LinkQuery::try_new(study_path.path_entry_hash()?, LinkTypes::StudyToValidation)?,
-                GetStrategy::Local,
-            )?;
-            let researcher = vr_links
-                .iter().max_by_key(|l| l.timestamp)
-                .and_then(|l| l.target.clone().into_action_hash())
+            let researcher = first_request_for_study(&input.request_ref, GetStrategy::Local)?
                 .and_then(|h| get(h, GetOptions::network()).ok().flatten())
                 .map(|r| r.action().author().clone());
             match researcher {
@@ -2561,6 +2537,25 @@ pub fn test_force_update_validation_request(
 // marker once the cohort is complete and only writes a ResearcherReveal that names
 // the real request and commitment, so forged ones can only reach validate() this
 // way. See `sweettest_integration/tests/reveal_phase_forgery.rs`.
+
+// Duplicate-study tripwire: submit_validation_request refuses a second request for a
+// data hash, so a copy can only be written this way, standing in for a modified app.
+// See `sweettest_integration/tests/duplicate_request.rs`.
+
+#[cfg(feature = "test_utils")]
+#[hdk_extern]
+pub fn test_force_submit_copy(request: ValidationRequest) -> ExternResult<ActionHash> {
+    let study_path = Path::from(format!("study.{}", request.data_hash))
+        .typed(LinkTypes::StudyToValidation)?;
+    let request_hash = create_entry(EntryTypes::ValidationRequest(request))?;
+    create_link(
+        study_path.path_entry_hash()?,
+        request_hash.clone(),
+        LinkTypes::StudyToValidation,
+        (),
+    )?;
+    Ok(request_hash)
+}
 
 #[cfg(feature = "test_utils")]
 #[hdk_extern]
