@@ -37,7 +37,7 @@ function switchOff() {
   setTimeout(() => process.exit(0), 800);
 }
 const setUpNode = (seed, as, log) => new Promise((ok, no) => run('node', [`${dir}/node-setup.mjs`],
-  { ADMIN_PORT: ADMIN, APP_PORT: APP, ROLE: as, NETWORK_SEED: seed, HAPP_PATH: `${HAPPS}/${role}.happ` }, log)
+  { ADMIN_PORT: ADMIN, APP_PORT: APP, ROLE: as, NETWORK_SEED: seed, MINIMUM_VALIDATORS: 2, HAPP_PATH: `${HAPPS}/${role}.happ` }, log)
   .on('exit', c => (c ? no(new Error('setup failed')) : ok())));
 
 // ── Waiting, calling, telling ───────────────────────────────────────────────
@@ -189,39 +189,31 @@ function tapFinish(cid) {
   wake();
 }
 
-/** Shows the quick result as soon as every judge's answer has arrived by note. */
+/** Keeps the quick result on screen up to date for three minutes: a tap or a late check can change it. */
 async function showQuick(cid, g) {
-  let r;
-  await until(async () => { r = await N.quickResult(g, cid); return r.state !== 'waiting'; }, patience(60000));
-  if (r.state === 'checked') {
-    const { state, late, ...shown } = r;
-    say('quick result', { cid, ...shown });
-    if (r.without) {
-      await until(async () => { r = await N.quickResult(g, cid); return r.late?.length === r.without?.length; }, 20000);
-      for (const l of r.late ?? []) say('late check', { cid, ...l });
+  const t = Date.now(), lateShown = new Set();
+  for (let shown = ''; Date.now() - t < 180000; await nap(shown ? 250 : 50)) {
+    const { state, why, late = [], ...now } = await N.quickResult(g, cid);
+    if (state === 'caught') { say('CAUGHT', { cid, why }); return; }
+    if (state === 'waiting') {
+      if (shown || Date.now() - t < patience(60000)) continue;
+      say('quick result INCOMPLETE', { cid, ...now });
+      return;
     }
+    const text = JSON.stringify(now);
+    if (text !== shown) { say(shown ? 'quick result changed' : 'quick result', { cid, ...now }); shown = text; }
+    for (const l of late) if (!lateShown.has(l.name)) { lateShown.add(l.name); say('late check', { cid, ...l }); }
   }
-  else if (r.state === 'caught') say('CAUGHT', { cid, why: r.why });
-  else say('quick result INCOMPLETE', { cid, sealed: r.sealed, opened: r.opened, of: r.of });
 }
 
-/**
- * Waits for the network to open the round. False if the judges finished without
- * somebody: the round asked for more checkers than are left, so it stays shut.
- */
-async function opens(cid, g, ext, ms) {
-  const how = await need(async () => ((await isOpen(ext)) ? 'open' : N.finishedWithout(g).length && 'short'), 'the opening', ms);
-  if (how === 'short') say('no permanent record yet', { cid });
-  return how === 'open';
-}
+const recordOf = async ext => {
+  const r = await quiet('governance_coordinator', 'get_harmony_record', ext, 'governance');
+  return r?.entry?.Present ? decode(r.entry.Present.entry) : null;
+};
 
-/** Waits for the permanent record, checks the quick answers against it, saves the file. */
-async function finish(cid, g, ext) {
-  const record = await need(async () => {
-    const r = await quiet('governance_coordinator', 'get_harmony_record', ext, 'governance');
-    return r?.entry?.Present ? decode(r.entry.Present.entry) : null;
-  }, 'the record', 90000);
-  say('has the record', { cid, outcome: outcomeName(record.outcome) });
+/** Checks the quick answers against the permanent record, and saves the file. */
+async function finish(cid, g, { ext, list, keys }, record) {
+  say('has the record', { cid, outcome: outcomeName(record.outcome), checkers: record.participating_validators.length, asked: record.validators_requested });
   const recorded = await need(async () => {
     const all = (await quiet('attestation_coordinator', 'get_attestations_for_request', ext)) ?? [];
     const by = {};
@@ -229,13 +221,75 @@ async function finish(cid, g, ext) {
       const e = r?.entry?.Present;
       if (e) by[keyText(r.signed_action.hashed.content.header.author)] = outcomeName(decode(e.entry).outcome);
     }
-    return Object.keys(by).length >= g.card.judges.length ? by : null;
+    return Object.keys(by).length >= keys.length ? by : null;
   }, 'every recorded answer', 30000);
-  const wrong = N.differsFromRecord(g, recorded);
+  const wrong = N.differsFromRecord(g, recorded, keys);
   if (wrong.length) say('CAUGHT', { cid, why: `the record differs from what this phone was told by ${wrong.join(', ')}` });
-  fs.writeFileSync(`${dir}/result-${cid}.json`, JSON.stringify({ contest: cid, list: g.list, opened: sheetsOf(g), announced: g.said,
+  fs.writeFileSync(`${dir}/result-${cid}.json`, JSON.stringify({ contest: cid, list, opened: sheetsOf(g), announced: g.said,
     record: { outcome: outcomeName(record.outcome), answers: g.card.judges.map(j => recorded[j.key]) } }));
   say('has the result', { cid, matches: !wrong.length });
+}
+
+/**
+ * The permanent record, at the network's own pace, for judges and organiser.
+ *
+ * The first round needs every judge. If the judges agree to finish without
+ * somebody, everyone moves to a smaller round, and again if another phone goes
+ * quiet. A record from any round will do, the fullest first.
+ *   metrics: the organiser's result; absent on a judge's phone
+ */
+async function saveRecord(cid, g, metrics, ms) {
+  const rounds = [], left = () => N.finishedWithout(g).length;
+  const anyRecord = async () => {
+    for (const r of rounds) { const record = await recordOf(r.ext); if (record) return { r, record }; }
+    return null;
+  };
+  for (;;) {
+    const n = left(), keys = N.checkers(g), list = n ? await N.secondList(g) : g.list;
+    const hash = await K.fingerprint(list), ext = extOf(hash), external_hash_b64 = keyText(ext);
+    rounds.push({ ext, list, keys });
+    if (n) say('smaller round', { cid, checkers: list.second.checkers, missing: list.second.missing });
+    /** Waits for f. False if the judges have moved on to a smaller round meanwhile. */
+    const reach = async (f, what) => (await need(async () => ((await f()) ? 'yes' : left() !== n && 'moved'), what, ms)) === 'yes';
+    const count = async fn => (await quiet('attestation_coordinator', fn, ext))?.length ?? 0;
+
+    const part = async () => {
+      if (metrics) {
+        if (n) {
+          await engine('/submit-request', { data_hash_hex: hash, discipline: DISCIPLINE, num_validators_required: keys.length });
+          await engine('/lock-result', { data_hash_hex: hash, metrics });
+        }
+        if (await reach(() => isOpen(ext), 'the opening')) await engine('/reveal', { external_hash_b64, metrics });
+        return;
+      }
+      if (!keys.includes(myKey)) return; // left out: only reads the record
+      const others = [...g.card.judges.map(j => j.key), g.organiser];
+      const done = step => { const m = { t: 'saved', cid, round: n, step }; N.hear(g, myKey, m); tell(others, m); };
+      if (!await reach(() => quiet('attestation_coordinator', 'get_validation_request_for_data_hash', ext), 'the organiser to start the round')) return;
+      // The last seal opens the round, but only if its phone can already see all the
+      // others on the network. So: the last judge on the list goes last, waiting up to
+      // 10 seconds for slower ones, and whoever finds that everyone else has sealed
+      // waits to see all those seals. Sealing too early leaves the round shut for good.
+      const seals = () => count('get_commitment_anchor_hashes');
+      const iAmLast = () => N.allSaved(g, keys.filter(k => k !== myKey), n, 'sealed');
+      if (keys.at(-1) === myKey) await until(async () => left() !== n || iAmLast() || await seals() >= keys.length - 1, 10000, 5);
+      if (iAmLast()) await until(async () => left() !== n || await seals() >= keys.length - 1, 60000, 50);
+      if (left() !== n) return;
+      await engine('/commit', { external_hash_b64, discipline: DISCIPLINE, contest: { list, opened: sheetsOf(g), announced: g.said } });
+      done('sealed');
+      if (/^saves and stops/.test(trick) && myKey === g.card.judges.at(-1).key) return 'stop';
+      if (!await reach(() => isOpen(ext), 'the opening')) return;
+      await engine('/reveal', { external_hash_b64 });
+      done('opened');
+      if (trick === 'stops before saving' && myKey === keys[0]) return 'stop';
+      if (!await reach(async () => await count('get_attestations_for_request') >= keys.length, 'all recorded answers')) return;
+      // The first judge writes the record. The next takes over if it does not appear.
+      if (!await until(anyRecord, keys.indexOf(myKey) * 8000)) await engine('/create-harmony-record', { external_hash_b64 });
+    };
+    if (await part() === 'stop') { say('goes quiet', { cid }); return; }
+    const got = await need(async () => (await anyRecord()) || (left() !== n && 'moved'), 'the record', 90000);
+    if (got !== 'moved') { await finish(cid, g, got.r, got.record); return; }
+  }
 }
 
 /** A cheating judge: seals and opens a false answer to the last phone, the true one to the rest. */
@@ -271,7 +325,7 @@ async function organise(cid, entries) {
   }
   g.list = { contest: cid, entries, locks };
   const hash = await K.fingerprint(g.list), ext = extOf(hash);
-  const { external_hash_b64 } = await engine('/submit-request', { data_hash_hex: hash, discipline: DISCIPLINE, num_validators_required: keys.length });
+  await engine('/submit-request', { data_hash_hex: hash, discipline: DISCIPLINE, num_validators_required: keys.length });
   tell(keys, { t: 'list', cid, list: g.list });
   const handIn = { t: 'pieces', cid, pieces: N.piecesToHandIn(g, myKey) };
   N.hear(g, myKey, handIn);
@@ -290,9 +344,8 @@ async function organise(cid, entries) {
   tell(keys.filter(k => k !== last), { t: 'announce', cid, said: g.said });
   if (last) tell([last], { t: 'announce', cid, said: lie });
   showQuick(cid, g);
-  if (!await opens(cid, g, ext, trick === 'two stories' ? 10000 : patience(60000))) return;
-  await engine('/reveal', { external_hash_b64, metrics });
-  await finish(cid, g, ext);
+  await saveRecord(cid, g, metrics, trick === 'two stories' ? 10000 : patience(120000));
+  stop();
 }
 
 async function judge(cid, g) {
@@ -320,7 +373,7 @@ async function judge(cid, g) {
   const same = keys.every(k => g.locks[k].card === card);
   const exact = g.card.judges.every(j => g.list.locks[j.name] === g.locks[j.key].f) && Object.keys(g.list.locks).length === keys.length;
   if (!same || !exact) { say('REFUSED', { cid, why: 'the organiser changed the list' }); return; }
-  const hash = await K.fingerprint(g.list), ext = extOf(hash), external_hash_b64 = keyText(ext);
+  const hash = await K.fingerprint(g.list), ext = extOf(hash);
   await need(() => quiet('attestation_coordinator', 'get_validation_request_for_data_hash', ext), 'the list on the shared record');
   if (trick === 'peek and vanish' && goesQuiet(g)) await need(() => keys.every(k => k === myKey || g.sheets[k]), 'the others to open');
   if (dies && trick === 'dies locked') { say('phone dies', { cid }); switchOff(); return; }
@@ -348,28 +401,22 @@ async function judge(cid, g) {
   N.hear(g, myKey, lockNote);
   const send = trick === 'two answers' && myKey === keys[0] ? await twoFaced(cid, g, others) : note => tell(others, note);
   send(lockNote, 'lockNote');
-  if (/^seals and stops/.test(trick) && myKey === keys.at(-1)) { say('goes quiet', { cid }); return; }
+  if (/^seals and stops|^one then another/.test(trick) && myKey === keys.at(-1)) { say('goes quiet', { cid }); return; }
   const quick = showQuick(cid, g);
   await need(() => N.allAnswersSealed(g), 'every sealed answer', patience(60000));
   if ((await N.toldDifferently(g)).length) { await quick; return; }
   N.hear(g, myKey, openNote);
   if (trick === 'changes mind' && myKey === keys[0]) tell(others, { ...openNote, answer: { ...openNote.answer, outcome: 'UnableToAssess' } });
+  else if (/^half heard/.test(trick) && myKey === keys.at(-1)) tell([keys[0]], openNote);
   else send(openNote, 'openNote');
 
-  // The permanent record, at the network's own pace. It cannot open without
-  // the quiet phone; the smaller second round is not built yet.
-  if (N.finishedWithout(g).length) { say('no permanent record yet', { cid }); return; }
-  if (keys.at(-1) === myKey) {
-    await need(async () => (await quiet('attestation_coordinator', 'get_commitment_anchor_hashes', ext))?.length >= keys.length - 1, 'the other seals', 60000, 5);
+  if (/^opens and stops|^half heard/.test(trick) && myKey === keys.at(-1)) { say('goes quiet', { cid }); return; }
+  if (trick === 'one then another, finish' && myKey === keys.at(-2)) {
+    await need(() => N.finishedWithout(g).length, 'the first tap');
+    say('goes quiet', { cid });
+    return;
   }
-  await engine('/commit', { external_hash_b64, discipline: DISCIPLINE, contest: said });
-  if (!await opens(cid, g, ext, patience(60000))) return;
-  await engine('/reveal', { external_hash_b64 });
-  if (keys[0] === myKey) {
-    await need(async () => (await quiet('attestation_coordinator', 'get_attestations_for_request', ext))?.length >= keys.length, 'all recorded answers');
-    await engine('/create-harmony-record', { external_hash_b64 });
-  }
-  await finish(cid, g, ext);
+  await saveRecord(cid, g, null, patience(120000));
 }
 
 readline.createInterface({ input: process.stdin }).on('line', line => {

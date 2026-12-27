@@ -20,9 +20,12 @@ export const MIN_JUDGES = 3, MAX_JUDGES = 10;
 export const newContest = () => ({
   card: null, organiser: null, list: null, said: null,
   locks: {}, myPieces: {}, holding: {}, sheets: {}, handedIn: {}, rebuilt: {}, answerLocks: {}, answers: {},
-  taps: {}, without: [],
+  taps: {}, without: [], uncounted: [], saved: {},
 });
 
+/** Who has said they did this step of the permanent record. A round is known by how many judges it leaves out. */
+const savedNotes = (g, round, step) => (g.saved[`${round} ${step}`] ??= {});
+export const allSaved = (g, keys, round, step) => keys.every(k => savedNotes(g, round, step)[k]);
 const judgeKeys = g => g.card.judges.map(j => j.key);
 const nameOf = (g, key) => (key === g.organiser ? 'the organiser' : g.card.judges.find(j => j.key === key)?.name ?? 'someone');
 /** Why this phone should refuse a contest's list of judges, or null if it is fine. */
@@ -55,7 +58,10 @@ export function hear(g, from, m) {
     case 'answer': g.answers[from] ??= m.answer; break;
     case 'finish':
       // A judge may tap again when somebody else goes quiet. Notes can arrive out of order: highest number wins.
-      if (Array.isArray(m.without) && Number.isSafeInteger(m.n) && !(g.taps[from]?.n >= m.n)) g.taps[from] = { without: m.without, n: m.n };
+      if (Array.isArray(m.without) && Number.isSafeInteger(m.n) && !(g.taps[from]?.n >= m.n)) g.taps[from] = { without: m.without, checked: Array.isArray(m.checked) ? m.checked : [], n: m.n };
+      break;
+    case 'saved':
+      if (['sealed', 'opened'].includes(m.step) && Number.isInteger(m.round) && m.round >= 0 && m.round < MAX_JUDGES) savedNotes(g, m.round, m.step)[from] = true;
       break;
     case 'list': if (from === g.organiser) g.list ??= m.list; break;
     case 'announce': if (from === g.organiser) g.said ??= m.said; break;
@@ -82,6 +88,8 @@ export function waitingFor(g) {
     [g.said ? [] : ['the organiser'], 'to announce the result'],
     [missing(g.answerLocks, without), 'to check the result'],
     [missing(g.answers, without), 'to open their check'],
+    [missing(savedNotes(g, without.length, 'sealed'), without), 'to save their check'],
+    [missing(savedNotes(g, without.length, 'opened'), without), 'to finish the record'],
   ];
   const [names, step] = steps.find(([n]) => n.length) ?? [];
   return names ? { names, step } : null;
@@ -145,6 +153,21 @@ export async function rebuildSheets(g) {
   return [...blamed];
 }
 
+/** The judges checking: everyone except those this contest was finished without. */
+export const checkers = g => { const out = finishedWithout(g); return judgeKeys(g).filter(k => !out.includes(k)); };
+
+/**
+ * The list for the second, smaller round, or null if nobody was left out. Every
+ * phone works it out for itself, so the organiser cannot start one the judges
+ * did not agree to: the fingerprints would differ and no judge would seal.
+ */
+export async function secondList(g) {
+  const out = finishedWithout(g);
+  if (!out.length || !g.list) return null;
+  const names = keys => keys.map(k => nameOf(g, k)).sort();
+  return { ...g.list, second: { first: await fingerprint(g.list), checkers: names(checkers(g)), missing: names(out) } };
+}
+
 /** This judge's own answer, and the two notes that seal and then open it. */
 export async function sealAnswer(g, contest, key, outcome) {
   const said = await fingerprint(g.said);
@@ -164,8 +187,8 @@ export function allAnswersSealed(g) {
 }
 
 // ── Finishing without a quiet phone ─────────────────────────────────────────
-// Only for the last step, checking the result: every score is already open, so
-// leaving a phone out here cannot change who won.
+// Only for the last steps, checking the result and saving the record: every
+// score is already open, so leaving a phone out here cannot change who won.
 
 /** More than half the judges must remain, so two separate groups can never both finish. */
 const enoughWithout = (g, without) => (judgeKeys(g).length - without.length) * 2 > judgeKeys(g).length;
@@ -174,6 +197,10 @@ const enoughWithout = (g, without) => (judgeKeys(g).length - without.length) * 2
  * Keys of the judges this contest was finished without, or [] if it was not.
  * Counts only when EVERY other judge has tapped to leave out exactly the same
  * people. The organiser has no say. Once settled it can only grow.
+ *
+ * A judge left off the record may still have checked in time. Each tap says
+ * whose opened checks that phone holds; `g.uncounted` lists the judges whose
+ * check did not reach everybody, so all phones give the same count.
  */
 export function finishedWithout(g) {
   if (!g.card) return [];
@@ -182,22 +209,25 @@ export function finishedWithout(g) {
     const out = keys.filter(k => without.includes(k)), rest = keys.filter(k => !out.includes(k));
     if (out.length !== without.length || out.length <= g.without.length || !enoughWithout(g, out)) continue;
     if (!g.without.every(k => out.includes(k))) continue;
-    if (rest.every(k => g.taps[k]?.without.length === out.length && out.every(o => g.taps[k].without.includes(o)))) g.without = out;
+    if (rest.every(k => g.taps[k]?.without.length === out.length && out.every(o => g.taps[k].without.includes(o)))) {
+      g.without = out;
+      g.uncounted = out.filter(o => !rest.every(k => g.taps[k].checked.includes(o)));
+    }
   }
   return g.without;
 }
 
 /**
  * Who this judge could offer to finish without: the judges it has not heard
- * from at the checking step. Null when there is nobody, when it is too early,
+ * from at the earliest unfinished step, from checking to the saved record. Null when there is nobody, when it is too early,
  * or when too few judges would be left.
  * `seemsAlive(key)` spares a phone that is only slow: see `stillThere`.
  */
 export function canFinishWithout(g, me, seemsAlive = () => false) {
   if (!g.card || !g.said || !g.answerLocks[me]) return null;
   const out = finishedWithout(g), rest = judgeKeys(g).filter(k => !out.includes(k));
-  const unsealed = rest.filter(k => !g.answerLocks[k]);
-  const quiet = (unsealed.length ? unsealed : rest.filter(k => !g.answers[k])).filter(k => k === me || !seemsAlive(k));
+  const steps = [g.answerLocks, g.answers, savedNotes(g, out.length, 'sealed'), savedNotes(g, out.length, 'opened')];
+  const quiet = (steps.map(notes => rest.filter(k => !notes[k])).find(ks => ks.length) ?? []).filter(k => k === me || !seemsAlive(k));
   const without = [...out, ...quiet];
   if (!quiet.length || quiet.includes(me) || !enoughWithout(g, without)) return null;
   return { without, names: without.map(k => nameOf(g, k)) };
@@ -216,7 +246,7 @@ export const stillThere = (lastHeard, waitingSince, now) => key =>
 /** The note a tap sends, or null if this judge has nobody to finish without. */
 export function finishNote(g, me, seemsAlive) {
   const offer = canFinishWithout(g, me, seemsAlive);
-  return offer && { t: 'finish', cid: g.card.cid, without: offer.without, n: (g.taps[me]?.n ?? 0) + 1 };
+  return offer && { t: 'finish', cid: g.card.cid, without: offer.without, checked: offer.without.filter(k => g.answers[k] && g.answerLocks[k]), n: (g.taps[me]?.n ?? 0) + 1 };
 }
 
 /** Names of judges whose tap is still needed after mine, or [] if I have not tapped or it is settled. */
@@ -229,7 +259,8 @@ export function stillToTap(g, me) {
 
 /** Names of judges who were told a different result from the one this phone was told. */
 export async function toldDifferently(g) {
-  const mine = await fingerprint(g.said), without = finishedWithout(g);
+  finishedWithout(g);
+  const mine = await fingerprint(g.said), without = g.uncounted;
   return judgeKeys(g).filter(k => !without.includes(k) && g.answerLocks[k] && g.answerLocks[k].said !== mine).map(k => nameOf(g, k));
 }
 
@@ -240,12 +271,17 @@ export async function toldDifferently(g) {
  *   { state: 'checked', agreed, outcomes }     every judge's phone has answered
  *   { ..., without, by, of, late }             the same, finished without somebody
  *
+ * Only judges whose check did not reach everybody count as `without`; one who
+ * checked and then missed the record does not. Call again whenever a note
+ * arrives: a result already on screen can change.
+ *
  * `late` lists checks from the judges left out: { name, outcome, agrees } or
  * { name, problem }. They never change `agreed`, and must always be shown.
  */
 export async function quickResult(g, contest) {
   if (!g.card || !g.list || !g.said) return { state: 'waiting', sealed: 0, opened: 0, of: g.card?.judges.length ?? 0 };
-  const out = finishedWithout(g), everyone = judgeKeys(g), keys = everyone.filter(k => !out.includes(k));
+  finishedWithout(g);
+  const out = g.uncounted, everyone = judgeKeys(g), keys = everyone.filter(k => !out.includes(k));
   const different = await toldDifferently(g);
   if (different.length) return { state: 'caught', why: 'the organiser told judges different results' };
 
@@ -279,8 +315,9 @@ export async function quickResult(g, contest) {
 /**
  * Compare the quick answers with the permanent ones.
  *   recorded: { judgeKey: outcome } read from the shared record.
+ *   keys:     the judges that record should hold
  * Returns names of judges whose recorded answer is missing or different.
  */
-export function differsFromRecord(g, recorded) {
-  return judgeKeys(g).filter(k => !g.answers[k] || recorded[k] !== g.answers[k].outcome).map(k => nameOf(g, k));
+export function differsFromRecord(g, recorded, keys = checkers(g)) {
+  return keys.filter(k => !g.answers[k] || recorded[k] !== g.answers[k].outcome).map(k => nameOf(g, k));
 }
