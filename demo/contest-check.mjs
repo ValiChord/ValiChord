@@ -8,6 +8,9 @@
  *   sheet = { judge, scores: { entry: 0..10 }, secret }     stays with the judge
  *   list  = { contest, entries: [...], locks: { judge: fingerprint(sheet) } }
  *
+ * A contest finished without somebody's phone has a second, smaller round. Its
+ * list also has  second: { first: fingerprint(the first list), checkers: [judge], missing: [judge] }.
+ *
  * The network holds the hash of `list` BEFORE any score is opened. Names of
  * judges and entries never go on the permanent record: verdict texts and metric
  * names below use counts and positions only. Keep it that way.
@@ -58,6 +61,15 @@ function listProblem(list) {
   return null;
 }
 
+/** A second round must name its first, and account for every judge. More than half must be checking. */
+async function secondProblem(list) {
+  const { second, ...first } = list, judges = Object.keys(list.locks);
+  const ok = isObj(second) && Array.isArray(second.checkers) && Array.isArray(second.missing) && second.missing.length > 0
+    && sameSet([...second.checkers, ...second.missing], judges) && second.checkers.length * 2 > judges.length
+    && second.first === await fingerprint(first);
+  return ok ? null : 'the second round does not match the first';
+}
+
 function sheetIsValid(sheet, entries) {
   return isObj(sheet.scores) && sameSet(Object.keys(sheet.scores), entries)
     && Object.values(sheet.scores).every(v => Number.isInteger(v) && v >= 0 && v <= MAX_SCORE);
@@ -90,6 +102,9 @@ async function check({ list, opened, announced }, listHashHex) {
   if (problem) return fail(problem, 'locked_list_valid');
   if (await fingerprint(list) !== listHashHex) return fail('the list of judges is not the one that was locked', 'locked_list_matches');
 
+  const second = Object.hasOwn(list, 'second') ? await secondProblem(list) : null;
+  if (second) return fail(second, 'second_round_valid');
+
   const judges = Object.keys(list.locks);
   if (!Array.isArray(opened) || opened.length > MAX_JUDGES || !opened.every(isObj)
       || new Set(opened.map(s => s.judge)).size !== opened.length
@@ -111,6 +126,13 @@ async function check({ list, opened, announced }, listHashHex) {
   const winnerOk = top.includes(announced?.winner);
   metrics.push({ metric_name: 'winner has the top total', produced_value: winnerOk ? 'yes' : 'no',
     expected_value: 'yes', within_tolerance: winnerOk });
+
+  if (list.second) {
+    // Say on the record itself what is missing, and which round this one stands in for.
+    metrics.push({ metric_name: "judges' phones checking", produced_value: String(list.second.checkers.length),
+      expected_value: String(judges.length), within_tolerance: false });
+    metrics.push({ metric_name: 'first round, left unfinished', produced_value: list.second.first, expected_value: list.second.first, within_tolerance: true });
+  }
 
   if (said.length !== mine.length || mine.some((t, i) => said[i] !== t)) {
     return { outcome: 'FailedToReproduce', reasoning: 'the announced totals are not what the locked scores add up to', metrics };

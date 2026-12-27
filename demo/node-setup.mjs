@@ -11,6 +11,8 @@
  *   APP_PORT      4500 (default)
  *   NETWORK_SEED  valichord-demo-decentralised (default)
  *   HAPP_PATH     /app/valichord/workdir/valichord.happ
+ *   MINIMUM_VALIDATORS  3 (default); fewest checkers the network accepts.
+ *                 Every member must use the same number, or they are on different networks.
  *   ROLE          researcher | validator (used as app ID suffix)
  */
 
@@ -26,6 +28,7 @@ const ADMIN_PORT   = parseInt(process.env.ADMIN_PORT   || '4444', 10);
 const APP_PORT     = parseInt(process.env.APP_PORT     || '4500', 10);
 const NETWORK_SEED = process.env.NETWORK_SEED || 'valichord-demo-decentralised';
 const ROLE         = process.env.ROLE         || 'validator';
+const MINIMUM_VALIDATORS = parseInt(process.env.MINIMUM_VALIDATORS || '3', 10);
 const HAPP_PATH    = process.env.HAPP_PATH    || resolve(REPO_DIR, 'valichord/workdir/valichord.happ');
 const APP_ID       = `valichord-${ROLE}`;
 
@@ -73,7 +76,7 @@ async function main() {
             membrane_proof: new Uint8Array(64).fill(0x42),
             modifiers: {
               properties: {
-                minimum_validators: 3,
+                minimum_validators: MINIMUM_VALIDATORS,
                 discipline: 'genomics',
                 authorized_joining_certificate_issuer: '',  // dev bypass
               },

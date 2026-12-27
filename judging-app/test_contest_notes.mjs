@@ -1,8 +1,9 @@
 // Run: node --test judging-app/test_contest_notes.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fingerprint, checkContest } from '../demo/contest-check.mjs';
 import { newContest, hear, sealAnswer, allAnswersSealed, quickResult, waitingFor, differsFromRecord,
-  finishedWithout, canFinishWithout, finishNote, stillToTap, stillThere, QUIET_MS, STALL_MS } from './contest-notes.mjs';
+  finishedWithout, canFinishWithout, finishNote, stillToTap, stillThere, QUIET_MS, STALL_MS, secondList, checkers } from './contest-notes.mjs';
 
 const card = { cid: 'c', entries: ['x', 'y'], judges: ['a', 'b', 'c'].map(k => ({ key: k, name: `Judge ${k}` })) };
 const said = { totals: [3, 2], winner: 0 };
@@ -20,6 +21,7 @@ async function setUp({ saidTo = {}, outcomes = {} } = {}) {
   return { phones, notes, g: phones.a };
 }
 const sealAll = (g, notes) => Object.entries(notes).forEach(([k, n]) => hear(g, k, n.lockNote));
+const saved = (g, keys, step, round = 0) => keys.forEach(k => hear(g, k, { t: 'saved', round, step }));
 const openAll = (g, notes) => Object.entries(notes).forEach(([k, n]) => hear(g, k, n.openNote));
 
 test('all sealed, all opened, all the same', async () => {
@@ -66,6 +68,11 @@ test('a phone names who it is waiting for, step by step', async () => {
   hear(g, 'c', notes.c.lockNote); for (const k of ['b', 'c']) hear(g, k, notes[k].openNote);
   assert.deepEqual(waitingFor(g), { names: ['Judge a'], step: 'to open their check' });
   hear(g, 'a', notes.a.openNote);
+  saved(g, ['a', 'c'], 'sealed');
+  assert.deepEqual(waitingFor(g), { names: ['Judge b'], step: 'to save their check' });
+  saved(g, ['b'], 'sealed'); saved(g, ['a', 'b'], 'opened');
+  assert.deepEqual(waitingFor(g), { names: ['Judge c'], step: 'to finish the record' });
+  saved(g, ['c'], 'opened');
   assert.equal(waitingFor(g), null);
 });
 
@@ -147,6 +154,7 @@ test('finishing without a judge takes a tap from every remaining judge', async (
   for (const k of ['a', 'b']) hear(g, k, notes[k].openNote);
   assert.deepEqual(await quickResult(g, 'c'), { state: 'checked', agreed: true, outcomes: Array(2).fill('Reproduced'), without: ['Judge c'], by: 2, of: 3, late: [] });
   for (const k of ['a', 'b', 'c', 'org']) for (const t of ['lock', 'holding', 'sheet']) hear(g, k, { t, f: 'f', seen: 's', sheet: {} });
+  for (const step of ['sealed', 'opened']) saved(g, ['a', 'b'], step, 1);
   assert.equal(waitingFor(g), null); assert.equal(canFinishWithout(g, 'a'), null);
 });
 
@@ -155,6 +163,7 @@ test('there is no button while nobody is missing, or before my own check is seal
   hear(g, 'b', notes.b.lockNote);
   assert.equal(canFinishWithout(g, 'a'), null); assert.equal(finishNote(g, 'a'), null);
   sealAll(g, notes); openAll(g, notes);
+  for (const step of ['sealed', 'opened']) saved(g, ['a', 'b', 'c'], step);
   assert.equal(canFinishWithout(g, 'a'), null);
 });
 
@@ -245,4 +254,63 @@ test('a slow phone that says it is still here is not left out, but cannot stall 
 test('only the silent phone is offered when another is merely slow', () => {
   const g = five(['d', 'e']);
   assert.deepEqual(canFinishWithout(g, 'a', k => k === 'd').without, ['e']);
+});
+
+// ── The second, smaller round ───────────────────────────────────────────────
+
+test('the smaller round passes the real check and says who is missing', async () => {
+  const { g, tap } = await cQuiet();
+  const sheets = ['a', 'b', 'c'].map((k, i) => ({ judge: `Judge ${k}`, scores: { x: 5 + i, y: 3 }, secret: 's'.repeat(64) }));
+  g.list = { contest: 'c', entries: ['x', 'y'], locks: {} };
+  for (const s of sheets) g.list.locks[s.judge] = await fingerprint(s);
+  assert.equal(await secondList(g), null);
+  tap('a'); tap('b');
+  const list = await secondList(g), announced = { totals: [18, 9], winner: 0 };
+  assert.deepEqual(list.second, { first: await fingerprint(g.list), checkers: ['Judge a', 'Judge b'], missing: ['Judge c'] });
+  assert.deepEqual(checkers(g), ['a', 'b']);
+  const check = async (l, opened = sheets) => checkContest({ list: l, opened, announced }, await fingerprint(l));
+  const r = await check(list);
+  assert.equal(r.outcome, 'Reproduced');
+  const row = r.metrics.find(m => m.metric_name === "judges' phones checking");
+  assert.deepEqual([row.produced_value, row.expected_value], ['2', '3']);
+  assert.doesNotMatch(JSON.stringify(r), /Judge/);
+  // The missing judge's scores must still be there.
+  assert.equal((await check(list, sheets.slice(0, 2))).outcome, 'FailedToReproduce');
+  // A second round that hides somebody, names another contest or has too few judges is refused.
+  for (const bad of [{ missing: [] }, { first: 'f'.repeat(64) }, { checkers: ['Judge a'], missing: ['Judge b', 'Judge c'] }, { checkers: ['Judge a', 'Nobody'] }]) {
+    assert.match((await check({ ...list, second: { ...list.second, ...bad } })).reasoning, /second round/);
+  }
+  assert.match((await check({ ...list, second: null })).reasoning, /second round/);
+});
+
+test('the record is only compared for the judges who checked', async () => {
+  const { g, notes, tap } = await cQuiet();
+  tap('a'); tap('b'); for (const k of ['a', 'b']) hear(g, k, notes[k].openNote);
+  assert.deepEqual(differsFromRecord(g, { a: 'Reproduced', b: 'Reproduced' }), []);
+  assert.deepEqual(differsFromRecord(g, { a: 'Reproduced' }), ['Judge b']);
+});
+
+test('a judge who checked but never saved it is left off the record, not out of the count', async () => {
+  for (const step of ['sealed', 'opened']) {
+    const { g, notes } = await setUp();
+    sealAll(g, notes); openAll(g, notes);
+    if (step === 'opened') saved(g, ['a', 'b', 'c'], 'sealed');
+    saved(g, ['a', 'b'], step);
+    const note = finishNote(g, 'a');
+    assert.deepEqual([note.without, note.checked], [['c'], ['c']]);
+    hear(g, 'a', note); hear(g, 'b', note);
+    assert.deepEqual(checkers(g), ['a', 'b']);
+    assert.deepEqual(await quickResult(g, 'c'), { state: 'checked', agreed: true, outcomes: Array(3).fill('Reproduced') });
+    assert.deepEqual(canFinishWithout(g, 'a'), null); // the smaller round starts afresh
+  }
+});
+
+test('a check that only reached some phones is counted by none, and shown as late', async () => {
+  const { g, notes, tap } = await cQuiet();
+  sealAll(g, notes); openAll(g, notes);
+  assert.equal((await quickResult(g, 'c')).outcomes.length, 3);
+  saved(g, ['a', 'b'], 'sealed');
+  hear(g, 'a', finishNote(g, 'a')); tap('b');
+  const r = await quickResult(g, 'c');
+  assert.equal(r.by, 2); assert.deepEqual(r.late, [{ name: 'Judge c', outcome: 'Reproduced', agrees: true }]);
 });

@@ -11,7 +11,10 @@
  *        phone dies (the same, after opening them; last only)
  *
  *        quiet then finish | comes back late | late and different | seals and stops, finish
+ *        opens and stops, finish | saves and stops, finish | half heard, finish
  *          (the others tap to finish without the last judge)
+ *        one then another, finish (two judges, one after the other; needs JUDGES=5)
+ *        stops before saving (Judge 1 stops just before writing the record; nobody needs to tap)
  *        slow but here (the last judge checks 22 seconds late; nobody may be offered the tap)
  *        quiet, one will not tap (only Judge 1 taps)
  *        dies then finish (really switched off after opening its scores; last only)
@@ -51,6 +54,8 @@ const phones = Array.from({ length: JUDGES + 1 }, (_, i) => {
   for (const f of fs.readdirSync(DEMO).filter(f => /\.(mjs|yaml)$/.test(f))) fs.copyFileSync(`${DEMO}/${f}`, `${d}/${f}`);
   fs.symlinkSync(CLIENT_MODULES, `${d}/node_modules`, 'junction');
   fs.writeFileSync(`${d}/cc.yaml`, fs.readFileSync(`${d}/conductor-config-node.yaml`, 'utf8')
+    // Holochain waits 60 seconds for a phone that has died before asking another. In a room of phones that is far too long.
+    .replace(/^network:\r?$/m, 'network:\n  request_timeout_s: 15')
     .replaceAll('__BOOTSTRAP_URL__', 'http://127.0.0.1:9100').replaceAll('__ADMIN_PORT__', String(4600 + i)));
   const phone = spawn('node', [`${HERE}/phone.mjs`, i ? 'validator' : 'researcher', String(i), d, BIN, `${REPO}/valichord/workdir`, COURIER_WASM],
     { stdio: ['pipe', 'pipe', fs.openSync(`${d}/err.log`, 'a')], windowsHide: true });
@@ -88,9 +93,11 @@ else {
   const fullTotals = cid => [0, 1, 2, 3].map(j => phones.slice(1).reduce((t, _, n) => t + ((n + 1) * 3 + j * 2 + cid.length) % 6 + 4, 0));
   const countedAnyway = s => s.checks.length === JUDGES - 1 && s.checks.every(c => c.outcome === 'Reproduced' && String(c.totals) === String(s.full))
     && s.quick === 0 && s.incomplete === JUDGES && s.waiting.length === JUDGES && s.waiting.every(w => w === LAST);
-  // Everyone still there shows the same shortened check, and nobody claims a permanent record.
-  const finished = (s, phonesLeft) => s.quicks.length === phonesLeft && !s.faults && !s.caught && !s.incomplete && !s.results
-    && s.quicks.every(q => q.agreed && q.by === JUDGES - 1 && q.of === JUDGES && q.without.join() === LAST && q.outcomes.every(o => o === 'Reproduced'))
+  // Everyone still there shows the same shortened check, and the record itself says how many checked.
+  // `out` judges are left off the record; `counted` of those had already checked, so the quick result still counts them.
+  const finished = (s, phonesLeft, out = 1, counted = 0) => s.quicks.length === phonesLeft && !s.faults && !s.caught && !s.incomplete && s.results === phonesLeft && s.same
+    && s.records.every(r => r.outcome === 'Reproduced' && r.checkers === JUDGES - out && r.asked === JUDGES - out)
+    && s.quicks.every(q => q.agreed && (q.by ?? JUDGES) === JUDGES - out + counted && (counted || (q.of === JUDGES && q.without.includes(LAST))) && q.outcomes.every(o => o === 'Reproduced'))
     && s.checks.every(c => String(c.totals) === String(s.full));
   const lateShown = (s, outcome, agrees) => finished(s, ALL) && s.late.length === ALL && s.late.every(l => l.name === LAST && l.outcome === outcome && l.agrees === agrees);
   // What each game must end in. Anything else is a failure.
@@ -110,6 +117,11 @@ else {
     'quiet then finish': s => finished(s, JUDGES) && !s.late.length,
     'dies then finish': s => finished(s, JUDGES) && !s.late.length,
     'seals and stops, finish': s => finished(s, JUDGES) && !s.late.length,
+    'opens and stops, finish': s => finished(s, JUDGES, 1, 1) && !s.late.length,
+    'saves and stops, finish': s => finished(s, JUDGES, 1, 1) && !s.late.length,
+    'half heard, finish': s => finished(s, JUDGES) && s.late.length === 1,
+    'one then another, finish': s => finished(s, JUDGES - 1, 2, 1) && !s.late.length,
+    'stops before saving': s => s.results === JUDGES && s.same && !s.caught && !s.faults && !s.buttons && s.records.every(r => r.checkers === JUDGES),
     'comes back late': s => lateShown(s, 'Reproduced', true),
     'late and different': s => lateShown(s, 'UnableToAssess', false),
     'quiet, one will not tap': s => s.quick === 0 && s.incomplete === JUDGES && s.taps.length === 1 && s.taps[0].stillToTap.length === JUDGES - 2 && !s.results,
@@ -124,12 +136,14 @@ else {
     if (dying) press(JUDGES, { dies: 1 });
     press(0, { cid, start: ['Lemon', 'Carrot', 'Plum', 'Ginger'] });
     const of = ev => seen.filter(e => e.cid === cid && e.ev === ev);
+    // A phone that stopped may have shown a result before it did. Only the others are marked.
+    const stillOn = e => !of('goes quiet').some(q => q.who === e.who);
     const silent = /quiet|vanish|wrong piece/.test(game);
     const taps = /finish|late|tap/.test(game), tapped = new Set();
-    const pressButtons = () => of('button').filter(e => !tapped.has(e.who) && (game !== 'quiet, one will not tap' || e.who === 'Judge 1'))
-      .forEach(e => { tapped.add(e.who); press(Number(e.who.split(' ')[1]), { tap: 1, cid }); });
-    const wanted = /late/.test(game) ? ['late check', ALL] : ['no permanent record yet', JUDGES];
-    const settled = () => (taps && pressButtons(), taps && of(wanted[0]).length >= wanted[1] && of('quick result').length >= wanted[1]) || (silent ? of('quick result INCOMPLETE').length >= JUDGES || of('NO RESULT').length >= (game === 'two go quiet' ? JUDGES - 1 : JUDGES) : false)
+    const pressButtons = () => of('button').filter(e => !tapped.has(e.who + e.finishWithout) && (game !== 'quiet, one will not tap' || e.who === 'Judge 1'))
+      .forEach(e => { tapped.add(e.who + e.finishWithout); press(Number(e.who.split(' ')[1]), { tap: 1, cid }); });
+    const left = /late/.test(game) ? ALL : /^one then/.test(game) ? JUDGES - 1 : JUDGES;
+    const settled = () => (taps && pressButtons(), (taps || game === 'stops before saving') && of('has the result').length >= left && (left < ALL || of('late check').length >= ALL)) || (silent ? of('quick result INCOMPLETE').length >= JUDGES || of('NO RESULT').length >= (game === 'two go quiet' ? JUDGES - 1 : JUDGES) : false)
       || (!silent && !dying && of('FAULT').length) || of('has the result').length === ALL || of('STOPPED').length
       || (game === 'two stories' && of('CAUGHT').length === ALL)
       || (of('quick result INCOMPLETE').length >= JUDGES && (game === 'phone dies' || of('could not reach').length >= JUDGES));
@@ -138,11 +152,11 @@ else {
     const start = of('announces')[0]?.at, last = ev => (start && of(ev).length === ALL ? ((of(ev).at(-1).at - start) / 1000).toFixed(1) : null);
     const files = phones.map((_, i) => { try { return fs.readFileSync(`${RUN}/p${i}/result-${cid}.json`, 'utf8'); } catch { return null; } }).filter(Boolean);
     const s = { full: fullTotals(cid), checks: of('checks'), noResult: of('NO RESULT'), quick: of('quick result').length, results: files.length, same: new Set(files).size === 1, caught: of('CAUGHT').length,
-      quicks: of('quick result'), late: of('late check'), taps: of('taps finish'), buttons: of('button').length, faults: of('FAULT').length,
+      quicks: [...new Map(seen.filter(e => e.cid === cid && stillOn(e) && /^quick result( changed)?$/.test(e.ev)).map(e => [e.who, e])).values()], records: of('has the record'), late: of('late check').filter(stillOn), taps: of('taps finish'), buttons: of('button').length, faults: of('FAULT').length,
       refused: of('REFUSED').length, incomplete: of('quick result INCOMPLETE').length, waiting: of('waiting for').map(e => e.names.join('+')), missed: of('could not reach').map(e => e.n), outcomes: of('quick result').flatMap(e => e.outcomes) };
     const ok = expected[game]?.(s) && !(of('FAULT').length && !(silent || dying || game === 'two stories'));
     if (!ok) failed++;
-    console.log(`=== ${ok ? 'PASS' : 'FAIL'} ${game}: ${JSON.stringify({ ...s, outcomes: undefined, checks: s.checks.length, quicks: undefined, late: s.late.length, taps: s.taps.length, noResult: s.noResult.map(({ shut, blamed }) => ({ shut, blamed })) })} quick ${last('quick result') ?? '-'}s, record ${last('has the record') ?? '-'}s after the announcement`);
+    console.log(`=== ${ok ? 'PASS' : 'FAIL'} ${game}: ${JSON.stringify({ ...s, outcomes: undefined, checks: s.checks.length, quicks: undefined, records: undefined, late: s.late.length, taps: s.taps.length, noResult: s.noResult.map(({ shut, blamed }) => ({ shut, blamed })) })} quick ${last('quick result') ?? '-'}s, record ${last('has the record') ?? '-'}s after the announcement`);
   }
   end(failed ? 1 : 0);
 }
