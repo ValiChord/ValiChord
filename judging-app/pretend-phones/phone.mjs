@@ -141,6 +141,18 @@ function heard(from, m) {
 
 // ── A contest ───────────────────────────────────────────────────────────────
 let trick = 'honest', dies = false;
+/** Games where somebody goes quiet: do not sit out the full waits. */
+const patience = ms => (/quiet|vanish|wrong piece|dies/.test(trick) ? Math.min(ms, 9000) : ms);
+/** Is this phone the one that goes quiet in this game? The last judge, or the last two. */
+const goesQuiet = g => /quiet|vanish|wrong piece/.test(trick)
+  && g.card.judges.slice(trick === 'two go quiet' ? -2 : -1).some(j => j.key === myKey);
+/** Waits for every sheet, opening the locked copy of any that is missing. Returns who is to blame if one stays shut. */
+async function allSheets(cid, g, ms) {
+  let blamed = [];
+  const all = await until(async () => { blamed = await N.rebuildSheets(g); return g.card.judges.every(j => g.sheets[j.key]); }, ms);
+  if (!all) say('NO RESULT', { cid, blamed, shut: g.card.judges.filter(j => !g.sheets[j.key]).map(j => j.name) });
+  return !!all;
+}
 const extOf = hex => C.hashFrom32AndType(Buffer.from(hex, 'hex'), C.HoloHashType.External);
 const sheetsOf = g => g.card.judges.map(j => g.sheets[j.key]).filter(Boolean);
 const isOpen = async ext => JSON.stringify(await quiet('attestation_coordinator', 'get_current_phase', ext))?.includes('RevealOpen');
@@ -160,7 +172,7 @@ function watchForSilence(cid, g) {
 /** Shows the quick result as soon as every judge's answer has arrived by note. */
 async function showQuick(cid, g) {
   let r;
-  await until(async () => { r = await N.quickResult(g, cid); return r.state !== 'waiting'; }, 60000);
+  await until(async () => { r = await N.quickResult(g, cid); return r.state !== 'waiting'; }, patience(60000));
   if (r.state === 'checked') say('quick result', { cid, agreed: r.agreed, outcomes: r.outcomes });
   else if (r.state === 'caught') say('CAUGHT', { cid, why: r.why });
   else say('quick result INCOMPLETE', { cid, sealed: r.sealed, opened: r.opened, of: r.of });
@@ -203,12 +215,17 @@ async function organise(cid, entries) {
   const g = contest(cid);
   g.organiser = myKey;
   g.card = { cid, entries, judges: [...roster].sort((a, b) => (a.name < b.name ? -1 : 1)) };
-  const keys = g.card.judges.map(j => j.key);
+  const keys = g.card.judges.map(j => j.key), problem = N.cardProblem(g.card);
+  if (problem) { say('REFUSED', { cid, why: problem }); return; }
   say('starts contest', { cid, trick });
   const stop = watchForSilence(cid, g);
   setTimeout(stop, 120000);
   tell(keys, { t: 'roster', cid, card: g.card });
-  await need(() => keys.every(k => g.locks[k]), 'locks');
+  const held = await need(() => N.holdingNote(g, myKey), 'locks');
+  if (held.bad) { say('REFUSED', { cid, why: `bad key piece from ${held.bad.join(', ')}` }); return; }
+  N.hear(g, myKey, held.note);
+  tell(keys, held.note);
+  await need(() => N.allHolding(g), 'everyone to hold their pieces');
 
   const locks = Object.fromEntries(g.card.judges.map(j => [j.name, g.locks[j.key].f]));
   if (trick === 'swap a judge') {
@@ -219,7 +236,10 @@ async function organise(cid, entries) {
   const hash = await K.fingerprint(g.list), ext = extOf(hash);
   const { external_hash_b64 } = await engine('/submit-request', { data_hash_hex: hash, discipline: DISCIPLINE, num_validators_required: keys.length });
   tell(keys, { t: 'list', cid, list: g.list });
-  if (!await until(() => keys.every(k => g.sheets[k]), trick === 'swap a judge' ? 8000 : 30000)) {
+  const handIn = { t: 'pieces', cid, pieces: N.piecesToHandIn(g, myKey) };
+  N.hear(g, myKey, handIn);
+  tell(keys, handIn);
+  if (!await allSheets(cid, g, trick === 'swap a judge' ? 8000 : patience(30000))) {
     say('STOPPED', { cid, opened: Object.keys(g.sheets).length });
     return;
   }
@@ -233,7 +253,7 @@ async function organise(cid, entries) {
   tell(keys.filter(k => k !== last), { t: 'announce', cid, said: g.said });
   if (last) tell([last], { t: 'announce', cid, said: lie });
   showQuick(cid, g);
-  await need(() => isOpen(ext), 'the opening', trick === 'two stories' ? 10000 : 60000);
+  await need(() => isOpen(ext), 'the opening', trick === 'two stories' ? 10000 : patience(60000));
   await engine('/reveal', { external_hash_b64, metrics });
   await finish(cid, g, ext);
 }
@@ -241,12 +261,22 @@ async function organise(cid, entries) {
 async function judge(cid, g) {
   const mine = g.card.judges.find(j => j.key === myKey), keys = g.card.judges.map(j => j.key), others = [...keys, g.organiser];
   if (mine?.name !== me) { say('REFUSED', { cid, why: 'I am not on the list of judges' }); return; }
+  const problem = N.cardProblem(g.card);
+  if (problem) { say('REFUSED', { cid, why: problem }); return; }
   const card = await K.fingerprint(g.card);
   const sheet = { judge: me, scores: Object.fromEntries(g.card.entries.map((e, j) => [e, (i * 3 + j * 2 + cid.length) % 6 + 4])), secret: K.newSecret() };
-  g.locks[myKey] = { f: await K.fingerprint(sheet), card };
-  tell(others, { t: 'lock', cid, f: g.locks[myKey].f, card });
+  const { note, pieces } = await N.lockSheet(g, myKey, sheet);
+  N.hear(g, myKey, note);
+  for (const [k, piece] of Object.entries(pieces)) tell([k], { ...note, piece });
+  // Scores are locked only once everybody holds their piece of everybody's key.
+  const held = await need(() => N.holdingNote(g, myKey), 'everyone to lock');
+  if (held.bad) { say('REFUSED', { cid, why: `bad key piece from ${held.bad.join(', ')}` }); return; }
+  N.hear(g, myKey, held.note);
+  tell(others, held.note);
+  await need(() => N.allHolding(g), 'everyone to hold their pieces');
+  if (!N.sawSameLocks(g)) { say('REFUSED', { cid, why: 'somebody sent phones different locks' }); return; }
   say('locked', { cid });
-  await need(() => keys.every(k => g.locks[k]) && g.list, 'everyone to lock');
+  await need(() => g.list, 'the locked list');
 
   // Before opening: same judges for everyone, the list holds the very locks each
   // judge sent ME, and the network already holds that list's fingerprint.
@@ -255,20 +285,28 @@ async function judge(cid, g) {
   if (!same || !exact) { say('REFUSED', { cid, why: 'the organiser changed the list' }); return; }
   const hash = await K.fingerprint(g.list), ext = extOf(hash), external_hash_b64 = keyText(ext);
   await need(() => quiet('attestation_coordinator', 'get_validation_request_for_data_hash', ext), 'the list on the shared record');
-  g.sheets[myKey] = sheet;
-  const delivered = tell(others, { t: 'sheet', cid, sheet });
+  if (trick === 'peek and vanish' && goesQuiet(g)) await need(() => keys.every(k => k === myKey || g.sheets[k]), 'the others to open');
+  if (dies && trick === 'dies locked') { say('phone dies', { cid }); switchOff(); return; }
+  if (goesQuiet(g)) { say('goes quiet', { cid }); return; }
+  const handIn = N.piecesToHandIn(g, myKey);
+  if (trick === 'wrong piece' && myKey === keys[0]) handIn[keys.at(-1)] = 'ab'.repeat(32);
+  const open = { t: 'sheet', cid, sheet, pieces: handIn };
+  N.hear(g, myKey, open);
+  const delivered = tell(others, open);
   if (dies) { await delivered; say('phone dies', { cid }); switchOff(); return; }
-  await need(() => keys.every(k => g.sheets[k]) && g.said, 'sheets and announcement');
+  if (!await allSheets(cid, g, patience(60000))) return;
+  await need(() => g.said, 'the announcement');
 
   // My own check, then the quick exchange: seal, hold every seal, only then open.
   const said = { list: g.list, opened: sheetsOf(g), announced: g.said };
   const { outcome } = await K.checkContest(said, hash);
+  say('checks', { cid, outcome, totals: g.said.totals });
   const { lockNote, openNote } = await N.sealAnswer(g, cid, myKey, outcome);
   N.hear(g, myKey, lockNote);
   const send = trick === 'two answers' && myKey === keys[0] ? await twoFaced(cid, g, others) : note => tell(others, note);
   send(lockNote, 'lockNote');
   const quick = showQuick(cid, g);
-  await need(() => N.allAnswersSealed(g), 'every sealed answer', 60000);
+  await need(() => N.allAnswersSealed(g), 'every sealed answer', patience(60000));
   if ((await N.toldDifferently(g)).length) { await quick; return; }
   N.hear(g, myKey, openNote);
   if (trick === 'changes mind' && myKey === keys[0]) tell(others, { ...openNote, answer: { ...openNote.answer, outcome: 'UnableToAssess' } });

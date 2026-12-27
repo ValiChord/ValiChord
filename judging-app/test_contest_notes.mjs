@@ -50,6 +50,9 @@ test('a phone names who it is waiting for, step by step', async () => {
   hear(g, 'stranger', { t: 'lock', f: 'f' });
   assert.deepEqual(waitingFor(g), { names: ['Judge c'], step: 'to lock their scores' });
   hear(g, 'c', { t: 'lock', f: 'f' });
+  for (const k of ['a', 'c', 'org']) hear(g, k, { t: 'holding', seen: 's' });
+  assert.deepEqual(waitingFor(g), { names: ['Judge b'], step: 'to confirm the locks' });
+  hear(g, 'b', { t: 'holding', seen: 's' });
   assert.deepEqual(waitingFor(g), { names: ['the organiser'], step: 'to publish the locked list' });
   hear(g, 'org', { t: 'list', list: { entries: ['x', 'y'] } });
   for (const k of ['a', 'c']) hear(g, k, { t: 'sheet', sheet: {} });

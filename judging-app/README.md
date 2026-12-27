@@ -6,7 +6,8 @@ Plan: [docs/JUDGING_APP_PLAN.md](../docs/JUDGING_APP_PLAN.md). There is no app y
 |---|---|
 | `courier/` | A small Holochain module that passes short notes straight from one phone to another. It sits beside ValiChord's rules, changes none of them, and writes nothing to the shared network. |
 | `contest-notes.mjs` | What a phone may believe from those notes: seal every answer, open only when all seals are held, then check against the permanent record. |
-| `pretend-phones/` | An organiser and three judges, each with its own Holochain, playing whole contests. Also plays the cheats. |
+| `key-pieces.mjs` | The locked copy of each scoresheet, and the cutting of its key into pieces. A judge's locked scores still count if their phone goes quiet. |
+| `pretend-phones/` | An organiser and three judges (or more), each with its own Holochain, playing whole contests. Also plays the cheats. |
 
 ## Two results, and which one counts
 
@@ -18,7 +19,7 @@ The record is what counts. The app must show the quick result as "all judges' ph
 ## Running it
 
 ```
-node --test judging-app/test_contest_notes.mjs
+node --test judging-app/test_contest_notes.mjs judging-app/test_key_pieces.mjs
 cd judging-app/courier && cargo build --release --target wasm32-unknown-unknown
 node judging-app/pretend-phones/room.mjs <new folder> honest "wrong winner" "two answers"
 ```
@@ -28,7 +29,9 @@ The last line needs three settings, listed at the top of `room.mjs`.
 ## Known limits
 
 - Every pretend phone runs on one PC, so distance, weak signal and sleeping phones are not tested.
-- If a judge's phone dies before answering, no result is reached. How the others should finish is not designed yet.
+- If a judge's phone goes quiet after locking, its scores still count, but the check is left unfinished: finishing without it is steps 3 and 4 of the [quiet-phone plan](../docs/JUDGING_APP_QUIET_PHONE_PLAN.md).
+- If two phones go quiet before opening, neither sheet opens and no winner is named.
+- **3 to 10 judges.** Ten is a choice, not a technical wall. Real panels are mostly three to five, and the more phones there are, the likelier it is that two go quiet: if each has a 1 in 20 chance, that is about 1 contest in 12 with ten judges and 1 in 4 with twenty.
 - Any member of the contest's network can send notes to any other. Notes are limited to 64 KB each, but not in number.
 - After five seconds of silence a phone says who it is waiting for, by name. It cannot know why: a dead phone and a sleeping one look the same, so the app must not guess.
 - One call per phone: a dead phone must not hold up the others (`tell` in `phone.mjs`).

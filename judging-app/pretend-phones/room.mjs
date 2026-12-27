@@ -5,7 +5,12 @@
  *   node room.mjs <run folder> <game> [game ...]
  *
  * games: honest | wrong winner | swap a judge | two stories (organiser cheats)
- *        changes mind | two answers (a judge cheats) | phone dies (last only)
+ *        changes mind | two answers (a judge cheats)
+ *        goes quiet | peek and vanish | two go quiet | wrong piece (after locking)
+ *        dies locked (really switched off, before opening its scores; last only)
+ *        phone dies (the same, after opening them; last only)
+ *
+ * JUDGES=5 changes the number of judges (default 3).
  *
  * Needs: HOLOCHAIN_BIN   folder with holochain and kitsune2-bootstrap-srv
  *        CLIENT_MODULES  a node_modules folder with @holochain/client
@@ -25,7 +30,7 @@ if (!BIN || !CLIENT_MODULES || !COURIER_WASM || !runArg || !games.length) {
   console.error('See the top of room.mjs for what to give it.');
   process.exit(2);
 }
-const RUN = path.resolve(runArg), JUDGES = 3;
+const RUN = path.resolve(runArg), JUDGES = Number(process.env.JUDGES ?? 3), LAST = `Judge ${JUDGES}`;
 if (fs.existsSync(RUN)) { console.error('That run folder already exists; use a new name.'); process.exit(2); }
 fs.mkdirSync(RUN, { recursive: true });
 
@@ -73,6 +78,10 @@ for (let i = 1; qr && i <= JUDGES; i++) press(i, { scan: qr.invite });
 if (!qr || !await wait(() => count('sees judge') >= JUDGES, 200000)) { console.log('NOT ALL JOINED'); end(1); }
 else {
   joining = false;
+  // The quiet judge's scores must be in the totals every living phone agrees with.
+  const fullTotals = cid => [0, 1, 2, 3].map(j => phones.slice(1).reduce((t, _, n) => t + ((n + 1) * 3 + j * 2 + cid.length) % 6 + 4, 0));
+  const countedAnyway = s => s.checks.length === JUDGES - 1 && s.checks.every(c => c.outcome === 'Reproduced' && String(c.totals) === String(s.full))
+    && s.quick === 0 && s.incomplete === JUDGES && s.waiting.length === JUDGES && s.waiting.every(w => w === LAST);
   // What each game must end in. Anything else is a failure.
   const expected = {
     honest: s => s.results === ALL && s.quick === ALL && s.same && !s.caught && !s.refused && !s.missed.length,
@@ -81,28 +90,36 @@ else {
     'two stories': s => s.caught >= JUDGES && s.results === 0 && s.quick === 0,
     'changes mind': s => s.caught >= ALL - 1 && s.quick <= 1,
     'two answers': s => s.results === ALL && s.caught === 1,
-    'phone dies': s => s.quick === 0 && s.incomplete >= JUDGES && s.missed.length > 0 && s.missed.every(n => n === 1)
-      && s.waiting.length === JUDGES && s.waiting.every(w => w === 'Judge 3'),
+    'phone dies': s => s.quick === 0 && s.incomplete === JUDGES && s.missed.every(n => n === 1)
+      && s.waiting.length === JUDGES && s.waiting.every(w => w === LAST),
+    'goes quiet': s => countedAnyway(s),
+    'dies locked': s => countedAnyway(s) && s.missed.length >= JUDGES && s.missed.every(n => n === 1),
+    'peek and vanish': s => countedAnyway(s),
+    'two go quiet': s => s.noResult.length === JUDGES - 1 && s.noResult.every(e => e.shut.length === 2 && !e.blamed.length) && !s.checks.length,
+    'wrong piece': s => s.noResult.length === JUDGES && s.noResult.every(e => e.shut.join() === LAST && e.blamed.join() === 'Judge 1') && !s.checks.length,
   };
   let failed = 0;
   for (const game of games) {
+    const dying = /dies/.test(game);
     const cid = `c-${crypto.randomBytes(4).toString('hex')}`;
     phones.forEach((_, i) => press(i, { trick: game }));
-    if (game === 'phone dies') press(JUDGES, { dies: 1 });
+    if (dying) press(JUDGES, { dies: 1 });
     press(0, { cid, start: ['Lemon', 'Carrot', 'Plum', 'Ginger'] });
     const of = ev => seen.filter(e => e.cid === cid && e.ev === ev);
-    const settled = () => (game !== 'phone dies' && of('FAULT').length) || of('has the result').length === ALL || of('STOPPED').length
+    const silent = /quiet|vanish|wrong piece/.test(game);
+    const settled = () => (silent ? of('quick result INCOMPLETE').length >= JUDGES || of('NO RESULT').length >= (game === 'two go quiet' ? JUDGES - 1 : JUDGES) : false)
+      || (!silent && !dying && of('FAULT').length) || of('has the result').length === ALL || of('STOPPED').length
       || (game === 'two stories' && of('CAUGHT').length === ALL)
-      || (of('quick result INCOMPLETE').length >= JUDGES && of('could not reach').length >= JUDGES);
+      || (of('quick result INCOMPLETE').length >= JUDGES && (game === 'phone dies' || of('could not reach').length >= JUDGES));
     await wait(settled, 100000);
     await new Promise(r => setTimeout(r, 300));
     const start = of('announces')[0]?.at, last = ev => (start && of(ev).length === ALL ? ((of(ev).at(-1).at - start) / 1000).toFixed(1) : null);
     const files = phones.map((_, i) => { try { return fs.readFileSync(`${RUN}/p${i}/result-${cid}.json`, 'utf8'); } catch { return null; } }).filter(Boolean);
-    const s = { quick: of('quick result').length, results: files.length, same: new Set(files).size === 1, caught: of('CAUGHT').length,
+    const s = { full: fullTotals(cid), checks: of('checks'), noResult: of('NO RESULT'), quick: of('quick result').length, results: files.length, same: new Set(files).size === 1, caught: of('CAUGHT').length,
       refused: of('REFUSED').length, incomplete: of('quick result INCOMPLETE').length, waiting: of('waiting for').map(e => e.names.join('+')), missed: of('could not reach').map(e => e.n), outcomes: of('quick result').flatMap(e => e.outcomes) };
-    const ok = expected[game]?.(s) && !(of('FAULT').length && !['two stories', 'phone dies'].includes(game));
+    const ok = expected[game]?.(s) && !(of('FAULT').length && !(silent || dying || game === 'two stories'));
     if (!ok) failed++;
-    console.log(`=== ${ok ? 'PASS' : 'FAIL'} ${game}: ${JSON.stringify({ ...s, outcomes: undefined })} quick ${last('quick result') ?? '-'}s, record ${last('has the record') ?? '-'}s after the announcement`);
+    console.log(`=== ${ok ? 'PASS' : 'FAIL'} ${game}: ${JSON.stringify({ ...s, outcomes: undefined, checks: s.checks.length, noResult: s.noResult.map(({ shut, blamed }) => ({ shut, blamed })) })} quick ${last('quick result') ?? '-'}s, record ${last('has the record') ?? '-'}s after the announcement`);
   }
   end(failed ? 1 : 0);
 }

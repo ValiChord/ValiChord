@@ -41,11 +41,11 @@ Today a phone needs an *introducer*, a small server that tells devices where the
 ## Problems to solve
 
 - **Sleeping phones.** Sealing and opening need the phones awake. For a contest in one room that is reasonable: the app says "keep this open". Afterwards every phone has a full copy.
-- **A judge leaves or a phone dies.** The rest must be able to finish, and the result must say plainly that one sheet never opened.
+- **A judge leaves or a phone dies.** The rest must be able to finish. See the [quiet-phone plan](JUDGING_APP_QUIET_PHONE_PLAN.md).
 - **Lost phone.** Sealed scores are private to that phone, and Holochain's own restore does not bring them back. The judge needs a receipt they can save.
 - **An organiser with fake judges.** The app cannot tell who is real. Showing everyone the same list before scoring is the defence.
 - **Judges are not outsiders.** Say "checked by every judge's phone", never "independently verified".
-- **Fewer than three judges.** Not in the first version. Three is a placeholder, not a calculated number.
+- **3 to 10 judges.** Three is a placeholder, not a calculated number. Ten covers nearly every real panel; the reasons are in the [judging-app notes](../judging-app/README.md).
 
 ## Build order: stop at any step that fails
 
