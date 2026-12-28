@@ -19,6 +19,10 @@
  *        quiet, one will not tap (only Judge 1 taps)
  *        dies then finish (really switched off after opening its scores; last only)
  *
+ *        two go quiet, decided, finish (two sheets stay shut but cannot change the winner; needs JUDGES=5)
+ *        wrong piece, decided, finish (one sheet stays shut but cannot change the winner)
+ *        hides a sheet (the organiser says an opened sheet stayed shut)
+ *
  * JUDGES=5 changes the number of judges (default 3).
  *
  * Needs: HOLOCHAIN_BIN   folder with holochain and kitsune2-bootstrap-srv
@@ -99,6 +103,11 @@ else {
     && s.records.every(r => r.outcome === 'Reproduced' && r.checkers === JUDGES - out && r.asked === JUDGES - out)
     && s.quicks.every(q => q.agreed && (q.by ?? JUDGES) === JUDGES - out + counted && (counted || (q.of === JUDGES && q.without.includes(LAST))) && q.outcomes.every(o => o === 'Reproduced'))
     && s.checks.every(c => String(c.totals) === String(s.full));
+  // A winner is named with sheets still shut: marked as partial on every phone and on the record.
+  const decided = (s, shut) => { const left = ALL - shut; return s.quicks.length === left && s.results === left && s.same && !s.faults && !s.caught && !s.noResult.length
+    && s.records.length === left && s.records.every(r => r.outcome === 'PartiallyReproduced' && r.checkers === JUDGES - shut)
+    && s.quicks.every(q => q.agreed && q.outcomes.every(o => o === 'PartiallyReproduced'))
+    && s.checks.length === JUDGES - shut && s.checks.every(c => c.totals[0] === (JUDGES - shut) * 10); };
   const lateShown = (s, outcome, agrees) => finished(s, ALL) && s.late.length === ALL && s.late.every(l => l.name === LAST && l.outcome === outcome && l.agrees === agrees);
   // What each game must end in. Anything else is a failure.
   const expected = {
@@ -125,6 +134,9 @@ else {
     'comes back late': s => lateShown(s, 'Reproduced', true),
     'late and different': s => lateShown(s, 'UnableToAssess', false),
     'quiet, one will not tap': s => s.quick === 0 && s.incomplete === JUDGES && s.taps.length === 1 && s.taps[0].stillToTap.length === JUDGES - 2 && !s.results,
+    'two go quiet, decided, finish': s => decided(s, 2),
+    'wrong piece, decided, finish': s => decided(s, 1),
+    'hides a sheet': s => s.results === ALL && s.quick === ALL && s.outcomes.every(o => o === 'FailedToReproduce'),
     'two go quiet': s => s.noResult.length === JUDGES - 1 && s.noResult.every(e => e.shut.length === 2 && !e.blamed.length) && !s.checks.length,
     'wrong piece': s => s.noResult.length === JUDGES && s.noResult.every(e => e.shut.join() === LAST && e.blamed.join() === 'Judge 1') && !s.checks.length,
   };
@@ -142,9 +154,9 @@ else {
     const taps = /finish|late|tap/.test(game), tapped = new Set();
     const pressButtons = () => of('button').filter(e => !tapped.has(e.who + e.finishWithout) && (game !== 'quiet, one will not tap' || e.who === 'Judge 1'))
       .forEach(e => { tapped.add(e.who + e.finishWithout); press(Number(e.who.split(' ')[1]), { tap: 1, cid }); });
-    const left = /late/.test(game) ? ALL : /^one then/.test(game) ? JUDGES - 1 : JUDGES;
+    const left = /late/.test(game) ? ALL : /^one then|^two go quiet, d/.test(game) ? JUDGES - 1 : JUDGES;
     const settled = () => (taps && pressButtons(), (taps || game === 'stops before saving') && of('has the result').length >= left && (left < ALL || of('late check').length >= ALL)) || (silent ? of('quick result INCOMPLETE').length >= JUDGES || of('NO RESULT').length >= (game === 'two go quiet' ? JUDGES - 1 : JUDGES) : false)
-      || (!silent && !dying && of('FAULT').length) || of('has the result').length === ALL || of('STOPPED').length
+      || (!silent && !dying && of('FAULT').length) || of('has the result').length === ALL || (!silent && of('STOPPED').length)
       || (game === 'two stories' && of('CAUGHT').length === ALL)
       || (of('quick result INCOMPLETE').length >= JUDGES && (game === 'phone dies' || of('could not reach').length >= JUDGES));
     await wait(settled, 100000);

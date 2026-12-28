@@ -11,6 +11,10 @@
  * A contest finished without somebody's phone has a second, smaller round. Its
  * list also has  second: { first: fingerprint(the first list), checkers: [judge], missing: [judge] }.
  *
+ * A sheet that could not be opened (two phones went quiet) must be declared:
+ * announced.unopened = [judge]. The contest then has a winner only if no score
+ * those sheets could hold would change it, and is never a full match.
+ *
  * The network holds the hash of `list` BEFORE any score is opened. Names of
  * judges and entries never go on the permanent record: verdict texts and metric
  * names below use counts and positions only. Keep it that way.
@@ -47,6 +51,16 @@ export function totals(sheets, entries) {
 export function leaders(sums) {
   const top = Math.max(...sums);
   return sums.flatMap((t, i) => (t === top ? [i] : []));
+}
+
+/**
+ * The winner that `shut` unopened sheets cannot change, whatever they say, or
+ * null. Each could give one entry full marks and its rival nothing, so the lead
+ * must be MORE than that: equal would allow a tie.
+ */
+export function decidedWinner(sums, shut) {
+  const top = leaders(sums), lead = sums[top[0]] - Math.max(...sums.filter((_, i) => i !== top[0]));
+  return top.length === 1 && lead > shut * MAX_SCORE ? top[0] : null;
 }
 
 const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -113,8 +127,10 @@ async function check({ list, opened, announced }, listHashHex) {
   let changed = 0;
   for (const s of opened) if (await fingerprint(s) !== list.locks[s.judge]) changed++;
   if (changed) return fail(`${plural(changed)} did not match what was locked`, 'scoresheets_match_locks');
-  const missing = judges.length - opened.length;
-  if (missing) return fail(`${plural(missing)} locked but never opened`, 'all_scoresheets_opened');
+  const missing = judges.length - opened.length, unopened = announced?.unopened;
+  if (unopened !== undefined && !(Array.isArray(unopened) && unopened.length > 0
+      && sameSet(unopened, judges.filter(j => !opened.some(s => s.judge === j))))) return fail('the announcement is wrong about which scoresheets were opened', 'unopened_scoresheets_declared');
+  if (missing && !unopened) return fail(`${plural(missing)} locked but never opened`, 'all_scoresheets_opened');
   if (!opened.every(s => sheetIsValid(s, list.entries))) return fail('a scoresheet has a score that is not allowed', 'scores_allowed');
 
   const mine = totals(opened, list.entries), top = leaders(mine);
@@ -123,7 +139,8 @@ async function check({ list, opened, announced }, listHashHex) {
     metric_name: `entry ${i + 1} total`, produced_value: String(t),
     expected_value: String(Number.isFinite(said[i]) ? said[i] : 'none'), within_tolerance: said[i] === t,
   }));
-  const winnerOk = top.includes(announced?.winner);
+  const winnerOk = missing ? decidedWinner(mine, missing) === announced?.winner : top.includes(announced?.winner);
+  if (missing) metrics.push({ metric_name: 'scoresheets opened', produced_value: String(opened.length), expected_value: String(judges.length), within_tolerance: false });
   metrics.push({ metric_name: 'winner has the top total', produced_value: winnerOk ? 'yes' : 'no',
     expected_value: 'yes', within_tolerance: winnerOk });
 
@@ -137,6 +154,8 @@ async function check({ list, opened, announced }, listHashHex) {
   if (said.length !== mine.length || mine.some((t, i) => said[i] !== t)) {
     return { outcome: 'FailedToReproduce', reasoning: 'the announced totals are not what the locked scores add up to', metrics };
   }
+  if (missing && !winnerOk) return { outcome: 'FailedToReproduce', reasoning: `${plural(missing)} never opened, which could change the winner`, metrics };
+  if (missing) return { outcome: 'PartiallyReproduced', reasoning: `same totals and same winner as announced; ${plural(missing)} never opened, but no score could change the winner`, metrics };
   if (!winnerOk) return { outcome: 'FailedToReproduce', reasoning: 'the announced winner does not have the top total', metrics };
   return { outcome: 'Reproduced', reasoning: 'same totals and same winner as announced', metrics };
 }
