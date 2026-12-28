@@ -251,6 +251,18 @@ async function saveRecord(cid, g, metrics, ms) {
     if (n) say('smaller round', { cid, checkers: list.second.checkers, missing: list.second.missing });
     /** Waits for f. False if the judges have moved on to a smaller round meanwhile. */
     const reach = async (f, what) => (await need(async () => ((await f()) ? 'yes' : left() !== n && 'moved'), what, ms)) === 'yes';
+    // The last seal opens the round, but only if its phone can already see the
+    // others. Seals written together can miss each other, and nobody may seal
+    // twice. So every judge who has sealed keeps looking: about once a second when
+    // everyone says they have sealed, less often in case a note was lost.
+    let looked = 0;
+    const openRound = async () => {
+      if (await isOpen(ext)) return true;
+      if (Date.now() - looked < (N.allSaved(g, keys, n, 'sealed') ? 1000 : 4000)) return false;
+      const opened = await quiet('attestation_coordinator', 'open_reveal_if_sealed', ext);
+      looked = Date.now();
+      return opened === true;
+    };
     const count = async fn => (await quiet('attestation_coordinator', fn, ext))?.length ?? 0;
 
     const part = async () => {
@@ -266,19 +278,10 @@ async function saveRecord(cid, g, metrics, ms) {
       const others = [...g.card.judges.map(j => j.key), g.organiser];
       const done = step => { const m = { t: 'saved', cid, round: n, step }; N.hear(g, myKey, m); tell(others, m); };
       if (!await reach(() => quiet('attestation_coordinator', 'get_validation_request_for_data_hash', ext), 'the organiser to start the round')) return;
-      // The last seal opens the round, but only if its phone can already see all the
-      // others on the network. So: the last judge on the list goes last, waiting up to
-      // 10 seconds for slower ones, and whoever finds that everyone else has sealed
-      // waits to see all those seals. Sealing too early leaves the round shut for good.
-      const seals = () => count('get_commitment_anchor_hashes');
-      const iAmLast = () => N.allSaved(g, keys.filter(k => k !== myKey), n, 'sealed');
-      if (keys.at(-1) === myKey) await until(async () => left() !== n || iAmLast() || await seals() >= keys.length - 1, 10000, 5);
-      if (iAmLast()) await until(async () => left() !== n || await seals() >= keys.length - 1, 60000, 50);
-      if (left() !== n) return;
       await engine('/commit', { external_hash_b64, discipline: DISCIPLINE, contest: { list, opened: sheetsOf(g), announced: g.said } });
       done('sealed');
       if (/^saves and stops/.test(trick) && myKey === g.card.judges.at(-1).key) return 'stop';
-      if (!await reach(() => isOpen(ext), 'the opening')) return;
+      if (!await reach(openRound, 'the opening')) return;
       await engine('/reveal', { external_hash_b64 });
       done('opened');
       if (trick === 'stops before saving' && myKey === keys[0]) return 'stop';
