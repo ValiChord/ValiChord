@@ -30,7 +30,7 @@ The last line needs three settings, listed at the top of `room.mjs`.
 
 - Every pretend phone runs on one PC, so distance, weak signal and sleeping phones are not tested.
 - If a judge's phone goes quiet after locking, its scores still count, and the other judges can tap to finish the check without it if more than half remain. A smaller round then saves the permanent record, which says how many phones checked. See the [quiet-phone plan](../docs/JUDGING_APP_QUIET_PHONE_PLAN.md).
-- If two phones go quiet before opening, neither sheet opens and no winner is named.
+- If two phones go quiet before opening, neither sheet opens. If no score on the shut sheets could change the winner, every phone says so and the organiser chooses: finish now, or keep waiting. A sheet that turns up while waiting still counts. Otherwise no winner is named.
 - **3 to 10 judges.** Ten is a choice, not a technical wall. Real panels are mostly three to five, and the more phones there are, the likelier it is that two go quiet: if each has a 1 in 20 chance, that is about 1 contest in 12 with ten judges and 1 in 4 with twenty.
 - Any member of the contest's network can send notes to any other. Notes are limited to 64 KB each, but not in number.
 - After five seconds of silence a phone says who it is waiting for, by name. It cannot know why: a dead phone and a sleeping one look the same, so the app must not guess.
