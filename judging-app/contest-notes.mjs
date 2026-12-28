@@ -21,7 +21,7 @@ export const newContest = () => ({
   card: null, organiser: null, list: null, said: null,
   locks: {}, myPieces: {}, holding: {}, sheets: {}, handedIn: {}, rebuilt: {}, passedOn: {}, answerLocks: {}, answers: {},
   closing: false, closed: {}, held: null,
-  taps: {}, without: [], uncounted: [], saved: {},
+  taps: {}, without: [], uncounted: [], saved: {}, signatures: {},
 });
 
 /** Who has said they did this step of the permanent record. A round is known by how many judges it leaves out. */
@@ -88,6 +88,8 @@ export function hear(g, from, m) {
       break;
     case 'closing': if (from === g.organiser) g.closing = true; break;
     case 'closed': if (Array.isArray(m.held)) g.closed[from] ??= m.held; break;
+    // Kept as sent; signed-result.mjs tests it. The sender is known, so nobody can sign for another judge.
+    case 'signed': if (typeof m.signature === 'string') g.signatures[from] ??= m.signature; break;
     case 'list': if (from === g.organiser) g.list ??= m.list; break;
     case 'announce': if (from === g.organiser) g.said ??= m.said; break;
   }

@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import * as K from '../../demo/contest-check.mjs';
 import * as N from '../contest-notes.mjs';
+import * as S from '../signed-result.mjs';
 
 const [role, index, dir, BIN, HAPPS, COURIER] = process.argv.slice(2);
 const i = Number(index), ADMIN = 4600 + i, APP = 4700 + i, ENGINE = `http://127.0.0.1:${3100 + i}`;
@@ -113,6 +114,8 @@ async function join({ seed, organiser }) {
   if (role === 'researcher') {
     const tooLong = await call('courier', 'tell', { to: [], text: 'x'.repeat(70000) }).then(() => false, () => true);
     say(tooLong ? 'refuses an oversized note' : 'FAULT', tooLong ? {} : { e: 'accepted an oversized note' });
+    const anyText = await call('courier', 'sign_result', 'please sign this').then(() => false, () => true);
+    say(anyText ? 'refuses to sign other text' : 'FAULT', anyText ? {} : { e: 'signed something that is not a result' });
     say('QR', { invite: { seed, organiser: myKey } });
   } else {
     await tell([organiser], { t: 'hello', name: me });
@@ -249,6 +252,31 @@ async function showQuick(cid, g) {
     const text = JSON.stringify(now);
     if (text !== shown) { say(shown ? 'quick result changed' : 'quick result', { cid, ...now }); shown = text; }
     for (const l of late) if (!lateShown.has(l.name)) { lateShown.add(l.name); say('late check', { cid, ...l }); }
+  }
+}
+
+/** Signs the result, if this phone's own check agreed with it, and tells everyone. */
+async function signResult(cid, g, others, outcome) {
+  let f = await S.toSign(g, outcome);
+  if (!f) { say('does not sign', { cid, outcome }); return; }
+  if (trick === 'signs something else' && myKey === g.card.judges[0].key) f = await K.fingerprint({ ...await S.resultStatement(g), winner: 3 });
+  const note = { t: 'signed', cid, signature: S.toBase64(await call('courier', 'sign_result', f)) };
+  N.hear(g, myKey, note);
+  tell(others, note);
+  wake();
+}
+
+/** Keeps "4 of 5 signed" up to date for three minutes, and saves the signed result. */
+async function showSigned(cid, g) {
+  const name = k => g.card.judges.find(j => j.key === k).name;
+  for (let t = Date.now(), had = -1; Date.now() - t < 180000; await nap(250)) {
+    const n = Object.keys(g.signatures).length;
+    if (n === had) continue;
+    had = n;
+    const file = await S.signedFile(g), { of, signed, bad, missing } = await S.checkSigned(file);
+    fs.writeFileSync(`${dir}/signed-${cid}.json`, JSON.stringify(file));
+    say('signed', { cid, n: signed.length, of, bad: bad.map(name), missing: missing.map(name) });
+    if (signed.length === of) return;
   }
 }
 
@@ -414,6 +442,7 @@ async function organise(cid, entries, rules) {
   tell(keys.filter(k => k !== last), { t: 'announce', cid, said: g.said });
   if (last) tell([last], { t: 'announce', cid, said: lie });
   showQuick(cid, g);
+  showSigned(cid, g);
   await saveRecord(cid, g, metrics, trick === 'two stories' ? 10000 : patience(120000));
   stop();
 }
@@ -485,6 +514,7 @@ async function judge(cid, g) {
   muted = false;
   if (trick === 'slow but here' && myKey === keys.at(-1)) await nap(22000);
   if (straggler && trick === 'late and different') outcome = 'UnableToAssess';
+  if (trick === 'one disagrees' && myKey === keys[0]) outcome = 'UnableToAssess';
   say('checks', { cid, outcome, totals: g.said.totals, order: g.said.order, winner: g.said.winner });
   const { lockNote, openNote } = await N.sealAnswer(g, cid, myKey, outcome);
   N.hear(g, myKey, lockNote);
@@ -498,6 +528,9 @@ async function judge(cid, g) {
   if (trick === 'changes mind' && myKey === keys[0]) tell(others, { ...openNote, answer: { ...openNote.answer, outcome: 'UnableToAssess' } });
   else if (/^half heard/.test(trick) && myKey === keys.at(-1)) tell([keys[0]], openNote);
   else send(openNote, 'openNote');
+  // Only now: signing earlier would show how this judge voted before every check is sealed.
+  showSigned(cid, g);
+  if (!/^half heard/.test(trick) || myKey !== keys.at(-1)) await signResult(cid, g, others, outcome);
 
   if (/^opens and stops|^half heard/.test(trick) && myKey === keys.at(-1)) { say('goes quiet', { cid }); return; }
   if (trick === 'one then another, finish' && myKey === keys.at(-2)) {
