@@ -8,6 +8,8 @@ Plan: [docs/JUDGING_APP_PLAN.md](../docs/JUDGING_APP_PLAN.md). There is no app y
 | `contest-notes.mjs` | What a phone may believe from those notes: seal every answer, open only when all seals are held (or everyone left has tapped to finish without a quiet phone), then check against the permanent record. |
 | `key-pieces.mjs` | The locked copy of each scoresheet, and the cutting of its key into pieces. A judge's locked scores still count if their phone goes quiet. |
 | `signed-result.mjs` | What each judge's phone signs once its own check agrees, and how anyone can test the signatures later with no network. |
+| `share-link.mjs`, `result-words.mjs`, `qr.mjs` | A result inside a link: how it is packed, what a reader may believe of it, what the page may say, and a QR code maker. |
+| `result.html`, `result-page.mjs` | The page that opens a link or saved file, checks it on the reader's device, and prints it with certificates. Online at https://valichord-demo.onrender.com/r/, and any other website can host a copy. |
 | `pretend-phones/` | An organiser and three judges (or more), each with its own Holochain, playing whole contests. Also plays the cheats. |
 
 ## Two results, and which one counts
@@ -20,7 +22,8 @@ The record is what counts. The app must show the quick result as "all judges' ph
 ## Running it
 
 ```
-node --test judging-app/test_contest_notes.mjs judging-app/test_key_pieces.mjs judging-app/test_signed_result.mjs
+node --test judging-app/test_contest_notes.mjs judging-app/test_key_pieces.mjs judging-app/test_signed_result.mjs judging-app/test_share_link.mjs
+python -m http.server 8765 --bind 127.0.0.1   # then open http://127.0.0.1:8765/judging-app/result.html
 cd judging-app/courier && cargo build --release --target wasm32-unknown-unknown
 node judging-app/pretend-phones/room.mjs <new folder> honest "wrong winner" "two answers"
 ```
@@ -37,4 +40,6 @@ The last line needs three settings, listed at the top of `room.mjs`.
 - After five seconds of silence a phone says who it is waiting for, by name. It cannot know why: a dead phone and a sleeping one look the same, so the app must not guess.
 - One call per phone: a dead phone must not hold up the others (`tell` in `phone.mjs`).
 - A signature proves that a phone's key approved exactly this result. It does not prove who held the phone, or that the contest was real.
+- The contest's name is on the card and signed. The logo, colour, date and message are not signed, and the page says so.
+- The page needs serving from the repository's top folder, because it shares `demo/contest-check.mjs`. It loads nothing else and can send nothing.
 - The courier must be installed under the name `courier`.

@@ -173,6 +173,33 @@ def judging_status(cid):
     return jsonify(s) if s else (jsonify({"error": "Not found"}), 404)
 
 
+# ── Judging results ────────────────────────────────────────────────────────────
+# The page from judging-app/ that opens a result link. The result is in the part
+# of the link after "#", which browsers do not send, so this server never sees it.
+# The address is short because every character makes the QR code denser.
+_RESULT_DIR = os.path.join(_HERE, '..', 'judging-app')
+_RESULT_MODULES = {'result-page.mjs', 'result-words.mjs', 'share-link.mjs', 'signed-result.mjs', 'qr.mjs'}
+
+
+@app.route('/r/')
+def result_page():
+    page = send_from_directory(_RESULT_DIR, 'result.html')
+    page.headers['Content-Security-Policy'] = "frame-ancestors 'none'"
+    return page
+
+
+@app.route('/r/<name>')
+def result_module(name):
+    if name not in _RESULT_MODULES:
+        return jsonify({"error": "Not found"}), 404
+    return send_from_directory(_RESULT_DIR, name, mimetype='text/javascript')
+
+
+@app.route('/demo/contest-check.mjs')
+def result_check_module():
+    return send_from_directory(_HERE, 'contest-check.mjs', mimetype='text/javascript')
+
+
 # Shared — Oracle record proxy ───────────────────────────────────────────────────
 
 @app.route('/demo/record/<path:hash_b64>')

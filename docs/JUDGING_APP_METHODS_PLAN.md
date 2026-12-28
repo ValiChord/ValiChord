@@ -1,6 +1,6 @@
 # Ways of judging, and a result you can share: one-page plan
 
-**Status:** plan, 2026-12-28. Weighted criteria, places and picking favourites (step 1) work on pretend phones. Sitting out (step 2) and signing (step 3) do too. The share page and printout are not built. Part of the [judging app plan](JUDGING_APP_PLAN.md).
+**Status:** plan, 2026-12-28. Weighted criteria, places and picking favourites (step 1) work on pretend phones. Sitting out (step 2) and signing (step 3) do too. The share page and printout (step 4) work in a PC browser, and the page is on the demo site at `/r/`. No real phone or paper has been tried. Part of the [judging app plan](JUDGING_APP_PLAN.md).
 
 ## Why
 
@@ -51,10 +51,12 @@ Every phone already holds the full result, so this needs no server of ours to st
 
 | What the link holds | 3 judges | 5 judges | 10 judges |
 |---|---|---|---|
-| **Short:** totals, winner, signatures | about 760 characters | about 1,000 | about 1,650 |
-| **Full:** also names and every score | about 950 | about 1,350 | about 2,350 |
+| **Short:** name, totals, winner, signatures | about 800 characters | about 1,100 | about 1,800 |
+| **Full:** also names and every score | about 1,200 | about 1,600 | about 2,650 |
 
-*Estimates for 12 entries, before any logo.* A QR code can hold these, but the biggest would be very dense on paper. So: the QR code carries the short form, and the full form is a link or a file. A logo is too big for either, so it goes on the printout and in the file only.
+*Measured with 12 entries, before any logo.* A QR code can hold these, but the biggest is very dense. A test scanner read the five-judge code from a clean picture and failed on the ten-judge one, so **ten judges' codes are not promised** until tried with a real phone and real paper. So: the QR code carries the short form, and the full form is a link or a file. A logo is too big for either, so it goes on the printout and in the file only.
+
+**The contest's name is signed too**, so a real result cannot be passed off as another contest. The logo, colours, date and message are not, and the page says so.
 
 **Private by default.** The short form has no judges' names. The organiser must turn on the full form, and every judge sees that choice before scoring.
 

@@ -23,7 +23,7 @@ const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
 export async function resultStatement(g) {
   const { list, said, card } = g;
   return {
-    v: 1, contest: card.cid, list: await fingerprint(list), entries: list.entries,
+    v: 1, contest: card.cid, ...(card.title && { title: card.title }), list: await fingerprint(list), entries: list.entries,
     totals: said.totals, winner: said.winner, ...(said.order && { order: said.order }),
     // Needed to follow the averages when judges sat out.
     ...(list.sitOut && { judgedBy: judgedBy(list) }),

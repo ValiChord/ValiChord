@@ -15,7 +15,7 @@ import { canonical, decidedPlaces, fingerprint, fullMarks, judgedBy, newSecret, 
 import { isPiece, lockCopy, openCopy } from './key-pieces.mjs';
 
 /** Fewest and most judges the app allows. Ten is a choice, not a technical wall: see README. */
-export const MIN_JUDGES = 3, MAX_JUDGES = 10;
+export const MIN_JUDGES = 3, MAX_JUDGES = 10, MAX_TITLE = 80;
 
 export const newContest = () => ({
   card: null, organiser: null, list: null, said: null,
@@ -35,6 +35,9 @@ export function cardProblem(card) {
   if (!Array.isArray(js) || !js.every(j => typeof j?.key === 'string' && typeof j?.name === 'string')) return 'the list of judges is malformed';
   if (js.length < MIN_JUDGES || js.length > MAX_JUDGES) return `a contest needs ${MIN_JUDGES} to ${MAX_JUDGES} judges`;
   if (new Set(js.map(j => j.key)).size !== js.length || new Set(js.map(j => j.name)).size !== js.length) return 'a judge is listed twice';
+  // Both are on the card, so every judge sees them before scoring, and phones shown different cards find out.
+  if (Object.hasOwn(card, 'title') && !(typeof card.title === 'string' && card.title.trim() && card.title.length <= MAX_TITLE)) return 'the name of the contest is not allowed';
+  if (Object.hasOwn(card, 'share') && card.share !== 'full') return 'the rule about sharing scores is not allowed';
   return Array.isArray(card.entries) ? rulesProblem(card) : 'the list of entries is malformed';
 }
 
