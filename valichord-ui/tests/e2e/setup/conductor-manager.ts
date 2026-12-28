@@ -18,6 +18,7 @@
  */
 
 import { spawn, execSync, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -140,7 +141,9 @@ export async function setupHapp(): Promise<TestEnv> {
   await admin.installApp({
     installed_app_id: APP_ID,
     source: { type: 'path', value: HAPP_PATH },
-    network_seed: 'valichord-e2e',
+    // A fresh network per run. The conductor uses a public bootstrap server, so
+    // two runs sharing a seed join one network and see each other's studies.
+    network_seed: `valichord-e2e-${randomUUID()}`,
     roles_settings: {
       attestation: {
         type: 'provisioned',
