@@ -34,6 +34,9 @@
  *        picks, own points (5, 3 and 1 instead of 3, 2 and 1)
  *        picks, wrong order | picks, fewer places | picks, changes the points (organiser cheats)
  *        wrong piece, picks, decided, finish (1st is certain, 2nd and 3rd are not; needs JUDGES=5)
+ *        sits out (Judge 2 sits out Lemon, which wins on average but not on total)
+ *        sits out, drops it | sits out, wrong winner (organiser cheats) | sits out, too few left (stops before opening; JUDGES=3)
+ *        two go quiet, sits out, decided, finish (needs JUDGES=5)
  *
  * JUDGES=5 changes the number of judges (default 3).
  *
@@ -157,6 +160,12 @@ else {
     'two go quiet, decided, wait': s => s.decided === JUDGES - 1 && !s.checks.length && !s.results && !s.quick && !s.faults && !s.noResult.length,
     'two go quiet, decided, come back': s => s.results === ALL && s.quick === ALL && s.same && !s.faults && !s.caught && s.decided === JUDGES - 1
       && s.outcomes.every(o => o === 'Reproduced') && s.records.every(r => r.outcome === 'Reproduced' && r.checkers === JUDGES),
+    'sits out': s => expected.honest(s) && s.checks.length === JUDGES && s.checks.every(c => c.outcome === 'Reproduced' && c.winner === 0
+      && String(c.totals) === String([9 * (JUDGES - 1), 7 * JUDGES, 3 * JUDGES, JUDGES])),
+    'sits out, drops it': s => expected['weights, changes a weight'](s),
+    'sits out, wrong winner': s => expected['wrong winner'](s),
+    'sits out, too few left': s => s.refused === ALL && s.opened === 0 && !s.faults && !s.results && !s.quick,
+    'two go quiet, sits out, decided, finish': s => decided(s, 2) && s.checks.every(c => c.winner === 0),
     places: s => expected.weights(s) && s.checks.every(c => c.order.length === 3 && c.order.every((e, i) => !i || c.totals[c.order[i - 1]] >= c.totals[e])),
     // All but Judge 1 pick Carrot, Lemon, Ginger; Judge 1 picks Lemon, Carrot, Ginger.
     picks: s => expected.honest(s) && s.checks.length === JUDGES && s.checks.every(c => c.outcome === 'Reproduced'
@@ -182,7 +191,7 @@ else {
     const cid = `c-${crypto.randomBytes(4).toString('hex')}`;
     phones.forEach((_, i) => press(i, { trick: game }));
     if (dying) press(JUDGES, { dies: 1 });
-    press(0, { cid, start: ['Lemon', 'Carrot', 'Plum', 'Ginger'], rules: { ...(/weights/.test(game) && { criteria: CRITERIA }), ...(/picks/.test(game) && { picks: /own points/.test(game) ? [5, 3, 1] : [3, 2, 1] }), ...(/picks|places/.test(game) && { places: 3 }) } });
+    press(0, { cid, start: ['Lemon', 'Carrot', 'Plum', 'Ginger'], rules: { ...(/weights/.test(game) && { criteria: CRITERIA }), ...(/picks/.test(game) && { picks: /own points/.test(game) ? [5, 3, 1] : [3, 2, 1] }), ...(/picks|places/.test(game) && { places: 3 }), ...(/sits out/.test(game) && { sitOut: true }) } });
     const of = ev => seen.filter(e => e.cid === cid && e.ev === ev);
     // A phone that stopped may have shown a result before it did. Only the others are marked.
     const stillOn = e => !of('goes quiet').some(q => q.who === e.who);
@@ -190,10 +199,10 @@ else {
     const taps = /finish|late|tap/.test(game), tapped = new Set();
     const pressButtons = () => of('button').filter(e => !tapped.has(e.who + e.finishWithout) && (game !== 'quiet, one will not tap' || e.who === 'Judge 1'))
       .forEach(e => { tapped.add(e.who + e.finishWithout); press(Number(e.who.split(' ')[1]), { tap: 1, cid }); });
-    const left = /late/.test(game) ? ALL : /^one then|^two go quiet, [dw]/.test(game) ? JUDGES - 1 : JUDGES;
+    const left = /late/.test(game) ? ALL : /^one then|^two go quiet, [dsw]/.test(game) ? JUDGES - 1 : JUDGES;
     const choose = () => of('already decided').filter(e => e.choice && !tapped.has('choice')).forEach(() => { tapped.add('choice'); press(0, { finishNow: 1, cid }); });
     const settled = () => (taps && (pressButtons(), choose()), (taps || game === 'stops before saving') && of('has the result').length >= left && (left < ALL || of('late check').length >= ALL)) || (silent ? of('quick result INCOMPLETE').length >= JUDGES || of('NO RESULT').length >= (game === 'two go quiet' ? JUDGES - 1 : JUDGES) : false)
-      || (!silent && !dying && of('FAULT').length) || of('has the result').length === ALL || (!silent && of('STOPPED').length)
+      || (!silent && !dying && of('FAULT').length) || of('has the result').length === ALL || of('REFUSED').length === ALL || (!silent && of('STOPPED').length)
       || (/decided, wait/.test(game) && of('already decided').length >= left && Date.now() - of('already decided').at(-1).at > 12000)
       || (game === 'two stories' && of('CAUGHT').length === ALL)
       || (of('quick result INCOMPLETE').length >= JUDGES && (game === 'phone dies' || of('could not reach').length >= JUDGES));
@@ -201,7 +210,7 @@ else {
     await new Promise(r => setTimeout(r, 300));
     const start = of('announces')[0]?.at, last = ev => (start && of(ev).length === ALL ? ((of(ev).at(-1).at - start) / 1000).toFixed(1) : null);
     const files = phones.map((_, i) => { try { return fs.readFileSync(`${RUN}/p${i}/result-${cid}.json`, 'utf8'); } catch { return null; } }).filter(Boolean);
-    const s = { full: fullTotals(cid, /weights/.test(game)), decided: of('already decided').length, certain: of('already decided').map(e => `${e.certain} of ${e.places}`)[0], checks: of('checks'), noResult: of('NO RESULT'), quick: of('quick result').length, results: files.length, same: new Set(files).size === 1, caught: of('CAUGHT').length,
+    const s = { opened: of('checks').length + of('announces').length, full: fullTotals(cid, /weights/.test(game)), decided: of('already decided').length, certain: of('already decided').map(e => `${e.certain} of ${e.places}`)[0], checks: of('checks'), noResult: of('NO RESULT'), quick: of('quick result').length, results: files.length, same: new Set(files).size === 1, caught: of('CAUGHT').length,
       quicks: [...new Map(seen.filter(e => e.cid === cid && stillOn(e) && /^quick result( changed)?$/.test(e.ev)).map(e => [e.who, e])).values()], records: of('has the record'), late: of('late check').filter(stillOn), taps: of('taps finish'), buttons: of('button').length, faults: of('FAULT').length,
       refused: of('REFUSED').length, incomplete: of('quick result INCOMPLETE').length, waiting: of('waiting for').map(e => e.names.join('+')), missed: of('could not reach').map(e => e.n), outcomes: of('quick result').flatMap(e => e.outcomes) };
     const ok = expected[game]?.(s) && !(of('FAULT').length && !(silent || dying || game === 'two stories'));

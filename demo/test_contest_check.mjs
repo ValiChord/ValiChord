@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonical, checkContest, criteriaOk, decidedPlaces, decidedWinner, fingerprint, fullMarks, leaders, newSecret, picksOk, placesOf, totals, usualPicks } from './contest-check.mjs';
+import { canonical, checkContest, criteriaOk, decidedPlaces, decidedWinner, fingerprint, fullMarks, judgedBy, leaders, newSecret, picksOk, placesOf, totals, usualPicks } from './contest-check.mjs';
 
 const entries = ['Lemon', 'Carrot', 'Plum'];
 async function contest() {
@@ -318,6 +318,121 @@ test('certain places survive every ballot the shut judges could hold', () => {
         sure.forEach((e, i) => { if (end.filter(t => t >= end[e]).length !== i + 1) assert.fail(`${sums} shut ${shut}: ${sure} but ${end}`); });
       }
     }
+  }
+  assert.ok(named[0] && named[1] && named[3], `not every case was tried: ${named}`);
+});
+
+// ── Sitting out an entry ────────────────────────────────────────────────────
+/** rows: each judge's scores, 'out' where they sit out. */
+async function satOut(rows, rules = {}, shut = 0) {
+  const opened = rows.map((row, i) => ({ judge: `Ada ${i}`, scores: Object.fromEntries(entries.map((e, j) => [e, row[j]])), secret: newSecret() }));
+  const locks = {}, out = {};
+  for (const s of opened) {
+    locks[s.judge] = await fingerprint(s);
+    const es = entries.filter(e => s.scores[e] === 'out');
+    if (es.length) out[s.judge] = es;
+  }
+  const list = { contest: newSecret(), entries, sitOut: true, out, ...rules, locks }, gone = opened.splice(opened.length - shut).map(s => s.judge);
+  const sums = totals(opened, entries, rules.criteria), counts = judgedBy(list);
+  const order = shut ? decidedPlaces(sums, judgedBy(list, gone), fullMarks(list), rules.places, counts) : placesOf(sums, rules.places ?? 1, counts);
+  return { c: { list, opened, announced: { totals: sums, winner: order[0], ...(rules.places && { order }), ...(shut && { unopened: gone }) } }, hash: await fingerprint(list) };
+}
+const known = [['out', 7, 3], [9, 7, 3], [9, 7, 3]];
+
+test('sitting out: the best average wins, not the biggest total', async () => {
+  const { c, hash } = await satOut(known), r = await checkContest(c, hash);
+  assert.deepEqual([c.announced.totals, c.announced.winner], [[18, 21, 9], 0]); // 9 each beats 7 each
+  assert.equal(r.outcome, 'Reproduced');
+  assert.equal(r.metrics.find(m => m.metric_name === 'entry 1 judges').produced_value, '2');
+  assert.doesNotMatch(JSON.stringify(r), /Ada|Lemon/);
+  c.announced.winner = 1;
+  assert.equal((await checkContest(c, hash)).outcome, 'FailedToReproduce');
+});
+
+test('nobody sits out: the same places as adding up', () => {
+  for (const sums of [[20, 20, 20], [5, 9, 9], [1, 2, 3]]) {
+    assert.deepEqual(placesOf(sums, 3, [4, 4, 4]), placesOf(sums, 3));
+    assert.deepEqual(leaders(sums, [4, 4, 4]), leaders(sums));
+  }
+});
+
+test('averages are compared exactly: equal ones tie', async () => {
+  const { c, hash } = await satOut([['out', 6, 0], [6, 6, 0], [6, 6, 0]]); // 12 from 2, 18 from 3
+  for (const winner of [0, 1]) assert.equal((await checkContest({ ...c, announced: { ...c.announced, winner } }, hash)).outcome, 'Reproduced');
+  assert.deepEqual(leaders([1, 333333, 0], [3, 1000000, 1]), [0]); // a third against 0.333333
+});
+
+test('caught: lies about who sat out', async () => {
+  const outcome = async change => {
+    const { c } = await satOut(known);
+    await change(c);
+    return (await checkContest(c, await fingerprint(c.list))).outcome;
+  };
+  const bad = {
+    'left off the list': c => { c.list.out = {}; },
+    'said to sit out, but scored': c => { c.list.out['Ada 1'] = ['Plum']; },
+    'not a judge': c => { c.list.out.Stranger = ['Plum']; },
+    'not an entry': c => { c.list.out['Ada 0'] = ['Lemon', 'Pear']; },
+    'listed twice': c => { c.list.out['Ada 0'] = ['Lemon', 'Lemon']; },
+    'empty': c => { c.list.out['Ada 1'] = []; },
+    'no list': c => { delete c.list.out; },
+    'not a list': c => { c.list.out['Ada 0'] = 'Lemon'; },
+    'not allowed in this contest': c => { delete c.list.sitOut; },
+    'rule is not true': c => { c.list.sitOut = 1; },
+  };
+  for (const [name, change] of Object.entries(bad)) assert.equal(await outcome(change), 'FailedToReproduce', name);
+  assert.equal(await outcome(() => {}), 'Reproduced');
+  const { c } = await contest(); // no such rule: the word is not a score
+  c.opened[0].scores.Lemon = 'out';
+  c.list.locks['Ada 0'] = await fingerprint(c.opened[0]);
+  assert.match((await checkContest(c, await fingerprint(c.list))).reasoning, /not allowed/);
+});
+
+test('more than half the judges must score every entry', async () => {
+  const half = [['out', 1, 1], ['out', 1, 1], [9, 1, 1], [9, 1, 1]];
+  const { c, hash } = await satOut(half);
+  assert.match((await checkContest(c, hash)).reasoning, /too few judges/);
+  const more = await satOut([...half, [9, 1, 1]]);
+  assert.equal((await checkContest(more.c, more.hash)).outcome, 'Reproduced');
+});
+
+test('sitting out works with weights, places and picks', async () => {
+  const w = await satOut([['out', [5, 5, 5], [1, 1, 1]], [[9, 9, 9], [5, 5, 5], [1, 1, 1]], [[9, 9, 9], [5, 5, 5], [1, 1, 1]]], { criteria, places: 3 });
+  assert.deepEqual(w.c.announced.order, [0, 1, 2]);
+  assert.equal((await checkContest(w.c, w.hash)).outcome, 'Reproduced');
+  const p = await satOut([['out', 5, 1], [5, 1, 0], [5, 0, 1]], { picks: [5, 1], places: 2 });
+  assert.equal((await checkContest(p.c, p.hash)).outcome, 'Reproduced');
+  const few = await satOut([['out', 5, 1], [5, 3, 1], [5, 1, 3]], { picks: [5, 3, 1] }); // two entries left, three picks to make
+  assert.equal((await checkContest(few.c, few.hash)).outcome, 'FailedToReproduce');
+});
+
+test('a shut sheet with sitting out: partial when certain, refused when not', async () => {
+  const sure = await satOut([[10, 'out', 1], [10, 1, 1], [10, 1, 1], [10, 1, 1], [0, 10, 10]], {}, 1);
+  assert.equal(sure.c.announced.winner, 0);
+  assert.equal((await checkContest(sure.c, sure.hash)).outcome, 'PartiallyReproduced');
+  const unsure = await satOut([[6, 'out', 1], [6, 4, 1], [6, 4, 1], [6, 4, 1], [0, 10, 10]], {}, 1);
+  assert.equal(unsure.c.announced.winner, undefined);
+  unsure.c.announced.winner = 0;
+  assert.equal((await checkContest(unsure.c, unsure.hash)).outcome, 'FailedToReproduce');
+});
+
+test('with sitting out, places are named exactly when no shut sheet could change them', () => {
+  const named = [0, 0, 0, 0], rand = n => Math.floor(Math.random() * n);
+  for (let trial = 0; trial < 20000; trial++) {
+    const judges = 3 + rand(5), shut = 1 + rand(2), counts = [0, 0, 0], shutFor = [0, 0, 0], sums = [0, 0, 0];
+    for (let j = 0; j < judges; j++) for (let e = 0; e < 3; e++) {
+      if (Math.random() < 0.15) continue;
+      counts[e]++;
+      if (j < shut) shutFor[e]++; else sums[e] += Math.max(0, Math.min(10, [9, 5, 1][e] + rand(3) - 1));
+    }
+    if (counts.some(n => n * 2 <= judges)) continue;
+    const sure = decidedPlaces(sums, shutFor, 10, 3, counts);
+    named[sure.length]++;
+    // Only the extremes matter: each entry gets nothing or full marks from every shut sheet that scores it.
+    const ends = [0, 1, 2, 3, 4, 5, 6, 7].map(b => sums.map((t, e) => (t + (b >> e & 1 ? shutFor[e] * 10 : 0)) / counts[e]));
+    const holds = (e, i) => ends.every(end => end.filter(t => t >= end[e] - 1e-9).length === i + 1);
+    sure.forEach((e, i) => assert.ok(holds(e, i), `${sums} ${counts} ${shutFor}: ${sure}`));
+    if (!sure.length) assert.ok(![0, 1, 2].some(e => holds(e, 0)), `too timid: ${sums} ${counts} ${shutFor}`);
   }
   assert.ok(named[0] && named[1] && named[3], `not every case was tried: ${named}`);
 });

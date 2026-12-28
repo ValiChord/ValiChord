@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { fingerprint, checkContest } from '../demo/contest-check.mjs';
 import { newContest, hear, sealAnswer, allAnswersSealed, quickResult, waitingFor, differsFromRecord,
   finishedWithout, canFinishWithout, finishNote, stillToTap, stillThere, QUIET_MS, STALL_MS, secondList, checkers, announceWithout, passOnNotes, rebuildSheets,
-  allClosed, cardProblem, closeSheets, listIsAsAgreed, sheetsToCheck } from './contest-notes.mjs';
+  allClosed, announceAll, cardProblem, closeSheets, listIsAsAgreed, lockSheet, sheetsToCheck, sittingOut, tooFewJudges } from './contest-notes.mjs';
 
 const card = { cid: 'c', entries: ['x', 'y'], judges: ['a', 'b', 'c'].map(k => ({ key: k, name: `Judge ${k}` })) };
 const said = { totals: [3, 2], winner: 0 };
@@ -444,4 +444,39 @@ test('with a sheet shut, only the places that are certain are announced', () => 
   hear(g, 'org', { t: 'roster', card: { ...card, entries: ['x', 'y', 'z'], places: 2 } });
   hear(g, 'a', { t: 'sheet', sheet: { scores: { x: 10, y: 3, z: 2 } } }); hear(g, 'b', { t: 'sheet', sheet: { scores: { x: 10, y: 3, z: 1 } } });
   assert.deepEqual(announceWithout(g), { totals: [20, 6, 3], winner: 0, order: [0], unopened: ['Judge c'] });
+});
+
+test('sitting out is said before scoring, and the locked list must show it', () => {
+  const g = newContest(), locks = { 'Judge a': 'fa', 'Judge b': 'fb', 'Judge c': 'fc' };
+  hear(g, 'org', { t: 'roster', card: { ...card, sitOut: true } });
+  hear(g, 'a', { t: 'lock', f: 'fa', out: ['x', 'junk', 7] }); hear(g, 'b', { t: 'lock', f: 'fb', out: [] }); hear(g, 'c', { t: 'lock', f: 'fc', out: 'x' });
+  assert.deepEqual(sittingOut(g), { out: { 'Judge a': ['x'] } });
+  assert.deepEqual(tooFewJudges(g), []);
+  const agreed = out => listIsAsAgreed({ ...g, list: { entries: ['x', 'y'], sitOut: true, out, locks } });
+  assert.ok(agreed({ 'Judge a': ['x'] }));
+  for (const lie of [{}, undefined, { 'Judge a': ['y'] }, { 'Judge a': ['x'], 'Judge b': ['x'] }]) assert.ok(!agreed(lie), JSON.stringify(lie));
+  g.locks.b.out = ['x'];
+  assert.deepEqual(tooFewJudges(g), ['x']);
+});
+
+test('a contest without the rule ignores anybody who says they sit out', () => {
+  const g = newContest();
+  hear(g, 'org', { t: 'roster', card });
+  for (const k of ['a', 'b', 'c']) hear(g, k, { t: 'lock', f: `f${k}`, out: ['x'] });
+  assert.deepEqual(sittingOut(g), {});
+  assert.deepEqual(tooFewJudges(g), []);
+});
+
+test('the lock note says what a judge sits out, and the winner is by average', async () => {
+  const g = newContest();
+  g.organiser = 'org'; g.card = { ...card, sitOut: true };
+  const sheets = { a: { x: 'out', y: 7 }, b: { x: 9, y: 7 }, c: { x: 9, y: 7 } };
+  for (const [k, scores] of Object.entries(sheets)) {
+    const { note } = await lockSheet(g, k, { judge: `Judge ${k}`, scores, secret: 's' });
+    assert.deepEqual(note.out, k === 'a' ? ['x'] : []);
+    hear(g, k, note);
+  }
+  const list = { entries: ['x', 'y'], sitOut: true, ...sittingOut(g), locks: Object.fromEntries(['a', 'b', 'c'].map(k => [`Judge ${k}`, g.locks[k].f])) };
+  assert.ok(listIsAsAgreed({ ...g, list }));
+  assert.deepEqual(announceAll([18, 21], list), { totals: [18, 21], winner: 0 });
 });
