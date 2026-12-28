@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fingerprint, checkContest } from '../demo/contest-check.mjs';
 import { newContest, hear, sealAnswer, allAnswersSealed, quickResult, waitingFor, differsFromRecord,
-  finishedWithout, canFinishWithout, finishNote, stillToTap, stillThere, QUIET_MS, STALL_MS, secondList, checkers, announceWithout, passOnNotes, rebuildSheets } from './contest-notes.mjs';
+  finishedWithout, canFinishWithout, finishNote, stillToTap, stillThere, QUIET_MS, STALL_MS, secondList, checkers, announceWithout, passOnNotes, rebuildSheets,
+  allClosed, cardProblem, closeSheets, listIsAsAgreed, sheetsToCheck } from './contest-notes.mjs';
 
 const card = { cid: 'c', entries: ['x', 'y'], judges: ['a', 'b', 'c'].map(k => ({ key: k, name: `Judge ${k}` })) };
 const said = { totals: [3, 2], winner: 0 };
@@ -340,4 +341,107 @@ test('a winner is announced with a sheet shut only when it cannot change', () =>
   assert.deepEqual(announceWithout(g), { totals: [16, 5], winner: 0, unopened: ['Judge c'] });
   hear(g, 'c', { t: 'sheet', sheet: sheet(1, 1) });
   assert.equal(announceWithout(g), null); // nothing is shut
+});
+
+// ── Finish now, or wait ─────────────────────────────────────────────────────
+/** Sheets from a and b are open, c's is shut, and a leads by too much to catch. */
+function oneShut() {
+  const g = newContest(), sheet = (name, x, y) => ({ judge: `Judge ${name}`, scores: { x, y } });
+  hear(g, 'org', { t: 'roster', card });
+  hear(g, 'a', { t: 'sheet', sheet: sheet('a', 10, 1) }); hear(g, 'b', { t: 'sheet', sheet: sheet('b', 10, 1) });
+  return { g, late: { t: 'sheet', sheet: sheet('c', 3, 4) } };
+}
+const names = g => sheetsToCheck(g).map(s => s.judge.slice(-1)).join('');
+
+test('a sheet that lands after this phone closed is left out, so an honest organiser is not blamed', () => {
+  const { g, late } = oneShut();
+  hear(g, 'org', { t: 'closing' });
+  assert.deepEqual(closeSheets(g, true).held, ['a', 'b']);
+  assert.equal(closeSheets(g, true), null); // answered once
+  hear(g, 'c', late);
+  assert.equal(names(g), 'abc');            // nothing announced yet: it may still count
+  hear(g, 'org', { t: 'announce', said: { unopened: ['Judge c'] } });
+  assert.equal(names(g), 'ab');
+});
+
+test('a sheet held before closing stays in, so hiding it is caught', () => {
+  const { g, late } = oneShut();
+  hear(g, 'c', late); hear(g, 'org', { t: 'closing' }); closeSheets(g, true);
+  hear(g, 'org', { t: 'announce', said: { unopened: ['Judge c'] } });
+  assert.equal(names(g), 'abc');
+});
+
+test('an organiser cannot close early, and only the organiser can close', () => {
+  const { g, late } = oneShut();
+  hear(g, 'b', { t: 'closing' });
+  assert.equal(closeSheets(g, true), null);
+  hear(g, 'org', { t: 'closing' });
+  assert.equal(closeSheets(g, false), null); // this phone has not given up waiting
+  hear(g, 'c', late); hear(g, 'org', { t: 'announce', said: { unopened: ['Judge c'] } });
+  assert.equal(names(g), 'abc');
+});
+
+test('a late sheet that is not declared shut is always counted', () => {
+  const { g, late } = oneShut();
+  hear(g, 'org', { t: 'closing' }); closeSheets(g, true); hear(g, 'c', late);
+  hear(g, 'org', { t: 'announce', said: { totals: [23, 6] } });
+  assert.equal(names(g), 'abc');
+});
+
+test('the organiser waits for every open judge, and for any sheet one of them held', () => {
+  const { g, late } = oneShut();
+  hear(g, 'a', { t: 'closed', held: ['a', 'b', 'c'] });
+  assert.equal(allClosed(g), false);
+  hear(g, 'b', { t: 'closed', held: ['a', 'b', '__proto__', 7] });
+  assert.equal(allClosed(g), false); // a holds c's sheet and I do not
+  hear(g, 'c', late); hear(g, 'c', { t: 'closed', held: 'junk' });
+  assert.equal(allClosed(g), false);
+  hear(g, 'c', { t: 'closed', held: ['c'] });
+  assert.equal(allClosed(g), true);
+});
+
+test('the locked list must have the entries, criteria and weights every judge was shown', () => {
+  const criteria = [{ name: 'Taste', weight: 60 }, { name: 'Looks', weight: 40 }];
+  const g = newContest(), locks = { 'Judge a': 'fa', 'Judge b': 'fb', 'Judge c': 'fc' };
+  hear(g, 'org', { t: 'roster', card: { ...card, criteria } });
+  for (const k of ['a', 'b', 'c']) hear(g, k, { t: 'lock', f: `f${k}` });
+  const agreed = list => listIsAsAgreed({ ...g, list });
+  const list = { entries: ['x', 'y'], criteria, locks };
+  assert.ok(agreed(list));
+  assert.ok(!agreed({ ...list, criteria: [{ name: 'Taste', weight: 40 }, { name: 'Looks', weight: 60 }] }));
+  assert.ok(!agreed({ ...list, criteria: [...criteria].reverse() }));
+  assert.ok(!agreed({ entries: ['x', 'y'], locks }));
+  assert.ok(!agreed({ ...list, entries: ['y', 'x'] }));
+  assert.ok(!agreed({ ...list, locks: { ...locks, 'Judge c': 'zz' } }));
+  assert.ok(!agreed({ ...list, locks: { ...locks, Extra: 'f' } }));
+  assert.equal(cardProblem({ ...card, criteria }), null);
+  assert.match(cardProblem({ ...card, criteria: [{ name: 'Taste', weight: 99 }] }), /weights/);
+});
+
+test('with criteria, the winner is certain only with a lead of more than 1000 points for each shut sheet', () => {
+  const g = newContest();
+  hear(g, 'org', { t: 'roster', card: { ...card, criteria: [{ name: 'All', weight: 100 }] } });
+  hear(g, 'a', { t: 'sheet', sheet: { scores: { x: [10], y: [0] } } }); hear(g, 'b', { t: 'sheet', sheet: { scores: { x: [5], y: [5] } } });
+  assert.equal(announceWithout(g), null);
+  g.sheets.b = { scores: { x: [5], y: [4] } };
+  assert.deepEqual(announceWithout(g), { totals: [1500, 400], winner: 0, unopened: ['Judge c'] });
+});
+
+test('places and picks are part of what the judges agreed to', () => {
+  const g = newContest(), locks = { 'Judge a': 'fa', 'Judge b': 'fb', 'Judge c': 'fc' };
+  hear(g, 'org', { t: 'roster', card: { ...card, picks: [2, 1], places: 2 } });
+  for (const k of ['a', 'b', 'c']) hear(g, k, { t: 'lock', f: `f${k}` });
+  const agreed = x => listIsAsAgreed({ ...g, list: { entries: ['x', 'y'], locks, ...x } });
+  assert.ok(agreed({ picks: [2, 1], places: 2 }));
+  for (const bad of [{ picks: [2, 1], places: 1 }, { picks: [5, 1], places: 2 }, { picks: [2], places: 2 }, { places: 2 }, { picks: [2, 1] }, {}]) assert.ok(!agreed(bad), JSON.stringify(bad));
+  assert.equal(cardProblem(g.card), null);
+  assert.match(cardProblem({ ...card, places: 3 }), /places/); // only two entries
+  assert.match(cardProblem({ ...card, entries: undefined }), /entries/);
+});
+
+test('with a sheet shut, only the places that are certain are announced', () => {
+  const g = newContest();
+  hear(g, 'org', { t: 'roster', card: { ...card, entries: ['x', 'y', 'z'], places: 2 } });
+  hear(g, 'a', { t: 'sheet', sheet: { scores: { x: 10, y: 3, z: 2 } } }); hear(g, 'b', { t: 'sheet', sheet: { scores: { x: 10, y: 3, z: 1 } } });
+  assert.deepEqual(announceWithout(g), { totals: [20, 6, 3], winner: 0, order: [0], unopened: ['Judge c'] });
 });

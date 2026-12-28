@@ -94,7 +94,7 @@ test('a copy that is not the locked sheet blames its owner', async () => {
 });
 
 test('too few, too many or repeated judges are refused', () => {
-  const of = n => ({ judges: Array.from({ length: n }, (_, i) => ({ key: `k${i}`, name: `n${i}` })) });
+  const of = n => ({ entries: ['x', 'y'], judges: Array.from({ length: n }, (_, i) => ({ key: `k${i}`, name: `n${i}` })) });
   assert.equal(cardProblem(of(3)), null); assert.equal(cardProblem(of(MAX_JUDGES)), null);
-  for (const bad of [of(2), of(MAX_JUDGES + 1), {}, null, { judges: [...of(3).judges, of(1).judges[0]] }]) assert.ok(cardProblem(bad));
+  for (const bad of [of(2), of(MAX_JUDGES + 1), {}, null, { ...of(3), judges: [...of(3).judges, of(1).judges[0]] }]) assert.ok(cardProblem(bad));
 });

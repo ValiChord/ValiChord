@@ -146,14 +146,15 @@ function heard(from, m) {
 // ── A contest ───────────────────────────────────────────────────────────────
 let trick = 'honest', dies = false, muted = false;
 /** Games where somebody goes quiet: do not sit out the full waits. */
-const patience = ms => (/finish|late|tap/.test(trick) ? Math.min(ms, 40000) : /quiet|vanish|wrong piece|dies/.test(trick) ? Math.min(ms, 9000) : ms);
+const patience = ms => (/finish|late|tap|come back/.test(trick) ? Math.min(ms, 40000) : /quiet|vanish|wrong piece|dies/.test(trick) ? Math.min(ms, 9000) : ms);
+const sheetWait = () => (/decided/.test(trick) ? 9000 : patience(30000));
 /** Is this phone the one that goes quiet in this game? The last judge, or the last two. */
 const goesQuiet = g => /quiet|vanish|wrong piece/.test(trick)
   && g.card.judges.slice(/^two go quiet/.test(trick) ? -2 : -1).some(j => j.key === myKey);
 /** Shares every sheet this phone holds, once. Done when this phone gives up on a sheet, or hears that another has. */
 const shared = new Set();
-function passOn(cid, g) {
-  if (shared.has(cid) || !g.card) return;
+function passOn(cid, g, again) {
+  if ((shared.has(cid) && !again) || !g.card) return;
   shared.add(cid);
   for (const m of N.passOnNotes(g)) tell([...g.card.judges.map(j => j.key), g.organiser], m);
 }
@@ -166,12 +167,43 @@ async function allSheets(cid, g, ms) {
   // Before giving up on a sheet, ask everybody for any copy they hold.
   passOn(cid, g);
   if (await until(every, 4000)) return true;
-  if (N.announceWithout(g)) { say('already decided', { cid, blamed, shut: g.card.judges.filter(j => !g.sheets[j.key]).map(j => j.name) }); return true; }
+  if (N.announceWithout(g)) {
+    say('already decided', { cid, blamed, shut: g.card.judges.filter(j => !g.sheets[j.key]).map(j => j.name), choice: role === 'researcher', certain: (N.announceWithout(g).order ?? [0]).length, places: g.card.places ?? 1 });
+    return 'decided';
+  }
   say('NO RESULT', { cid, blamed, shut: g.card.judges.filter(j => !g.sheets[j.key]).map(j => j.name) });
   return false;
 }
 const extOf = hex => C.hashFrom32AndType(Buffer.from(hex, 'hex'), C.HoloHashType.External);
-const sheetsOf = g => g.card.judges.map(j => g.sheets[j.key]).filter(Boolean);
+const sheetsOf = N.sheetsToCheck;
+/** How long phones wait for the organiser to choose. Real phones would wait as long as people like. */
+const CHOICE_MS = 600000;
+const finishNow = new Set();
+/** The organiser chooses: finish now, or wait for the missing sheets. Returns when either has happened. */
+async function finishOrWait(cid, g, keys) {
+  const every = async () => { await N.rebuildSheets(g); return keys.every(k => g.sheets[k]); };
+  await need(async () => finishNow.has(cid) || await every(), 'the choice to finish or wait', CHOICE_MS);
+  if (await every()) { say('every sheet arrived', { cid }); return; }
+  const note = { t: 'closing', cid };
+  N.hear(g, myKey, note);
+  tell(keys, note);
+  // Any sheet that reached somebody just now is passed on before anything is announced.
+  // A judge answers only when its own wait is over, which can be seconds after ours.
+  await until(async () => { await N.rebuildSheets(g); return N.allClosed(g); }, 20000);
+  N.closeSheets(g, true);
+}
+/**
+ * A judge who has every sheet, or has waited its full time: answer the organiser's `closing`, and wait for
+ * the announcement. One who has every sheet must answer too, or the organiser never learns of a late one.
+ */
+async function awaitChoice(cid, g, others, ms) {
+  await need(async () => {
+    await N.rebuildSheets(g);
+    const closed = N.closeSheets(g, true);
+    if (closed) { passOn(cid, g, true); tell(others, closed); }
+    return g.said;
+  }, 'the announcement', ms);
+}
 const isOpen = async ext => JSON.stringify(await quiet('attestation_coordinator', 'get_current_phase', ext))?.includes('RevealOpen');
 const outcomeName = o => o?.type ?? (typeof o === 'string' ? o : Object.keys(o ?? {})[0]);
 
@@ -319,10 +351,11 @@ async function twoFaced(cid, g, others) {
   };
 }
 
-async function organise(cid, entries) {
+async function organise(cid, entries, rules) {
+  const { criteria } = rules;
   const g = contest(cid);
   g.organiser = myKey;
-  g.card = { cid, entries, judges: [...roster].sort((a, b) => (a.name < b.name ? -1 : 1)) };
+  g.card = { cid, entries, ...rules, judges: [...roster].sort((a, b) => (a.name < b.name ? -1 : 1)) };
   const keys = g.card.judges.map(j => j.key), problem = N.cardProblem(g.card);
   if (problem) { say('REFUSED', { cid, why: problem }); return; }
   say('starts contest', { cid, trick });
@@ -340,21 +373,31 @@ async function organise(cid, entries) {
     const name = g.card.judges[1].name;
     locks[name] = await K.fingerprint({ judge: name, scores: Object.fromEntries(entries.map(e => [e, 1])), secret: K.newSecret() });
   }
-  g.list = { contest: cid, entries, locks };
+  g.list = { contest: cid, entries, ...rules, locks };
+  const [first, second, ...rest] = criteria ?? [];
+  const twisted = criteria && [{ ...first, weight: first.weight - 10 }, { ...second, weight: second.weight + 10 }, ...rest];
+  if (trick === 'weights, changes a weight') g.list.criteria = twisted;
+  if (trick === 'weights, drops them') delete g.list.criteria;
+  if (trick === 'picks, changes the points') g.list.picks = [100, ...rules.picks.slice(1)];
+  if (trick === 'picks, fewer places') g.list.places = 1;
+  if (trick === 'shuffles entries') g.list.entries = [...entries].reverse();
   const hash = await K.fingerprint(g.list), ext = extOf(hash);
   await engine('/submit-request', { data_hash_hex: hash, discipline: DISCIPLINE, num_validators_required: keys.length });
   tell(keys, { t: 'list', cid, list: g.list });
   const handIn = { t: 'pieces', cid, pieces: N.piecesToHandIn(g, myKey) };
   N.hear(g, myKey, handIn);
   tell(keys, handIn);
-  if (!await allSheets(cid, g, trick === 'swap a judge' ? 8000 : patience(30000))) {
+  const got = await allSheets(cid, g, /swap a judge|changes a weight|drops them|shuffles|fewer places|changes the points/.test(trick) ? 8000 : sheetWait());
+  if (got === 'decided') await finishOrWait(cid, g, keys);
+  if (!got) {
     say('STOPPED', { cid, opened: Object.keys(g.sheets).length });
     return;
   }
   if (trick === 'hides a sheet') delete g.sheets[keys.at(-1)];
-  const totals = K.totals(sheetsOf(g), entries);
-  const truth = N.announceWithout(g) ?? { totals, winner: K.leaders(totals)[0] }, lie = { totals, winner: totals.indexOf(Math.min(...totals)) };
+  const totals = K.totals(sheetsOf(g), entries, trick === 'weights, wrong sums' ? twisted : criteria);
+  const truth = N.announceWithout(g) ?? N.announceAll(totals, rules), lie = { totals, winner: totals.indexOf(Math.min(...totals)) };
   g.said = trick === 'wrong winner' ? lie : truth;
+  if (trick === 'picks, wrong order') g.said.order = [truth.order[0], truth.order[2], truth.order[1]];
   const metrics = totals.map((t, j) => ({ metric_name: `entry ${j + 1} total`, produced_value: String(t), expected_value: String(t), within_tolerance: true }));
   await engine('/lock-result', { data_hash_hex: hash, metrics });
   say('announces', { cid });
@@ -373,7 +416,10 @@ async function judge(cid, g) {
   if (problem) { say('REFUSED', { cid, why: problem }); return; }
   const card = await K.fingerprint(g.card);
   const clear = /decided|hides/.test(trick); // everybody loves the first entry
-  const sheet = { judge: me, scores: Object.fromEntries(g.card.entries.map((e, j) => [e, clear ? (j ? 1 : 10) : (i * 3 + j * 2 + cid.length) % 6 + 4])), secret: K.newSecret() };
+  const mark = (j, c) => (clear ? (j ? 1 : 10) : (i * 3 + j * 2 + c + cid.length) % 6 + 4);
+  // Picks: this judge's favourites, best first.
+  const n = g.card.entries.length, best = Array.from({ length: g.card.picks?.length ?? 0 }, (_, p) => (clear ? (p ? 1 + (i + p) % (n - 1) : 0) : p === 2 ? 3 : (p + (i > 1)) % 2));
+  const sheet = { judge: me, scores: Object.fromEntries(g.card.entries.map((e, j) => [e, g.card.picks ? (best.includes(j) ? g.card.picks[best.indexOf(j)] : 0) : g.card.criteria ? g.card.criteria.map((_, c) => mark(j, c)) : mark(j, 0)])), secret: K.newSecret() };
   const { note, pieces } = await N.lockSheet(g, myKey, sheet);
   N.hear(g, myKey, note);
   for (const [k, piece] of Object.entries(pieces)) tell([k], { ...note, piece });
@@ -388,23 +434,34 @@ async function judge(cid, g) {
   await need(() => g.list, 'the locked list');
 
   // Before opening: same judges for everyone, the list holds the very locks each
-  // judge sent ME, and the network already holds that list's fingerprint.
+  // judge sent ME and the entries and weights I was shown, and the network already holds that list's fingerprint.
   const same = keys.every(k => g.locks[k].card === card);
-  const exact = g.card.judges.every(j => g.list.locks[j.name] === g.locks[j.key].f) && Object.keys(g.list.locks).length === keys.length;
-  if (!same || !exact) { say('REFUSED', { cid, why: 'the organiser changed the list' }); return; }
+  if (!same || !N.listIsAsAgreed(g)) { say('REFUSED', { cid, why: 'the organiser changed the list' }); return; }
   const hash = await K.fingerprint(g.list), ext = extOf(hash);
   await need(() => quiet('attestation_coordinator', 'get_validation_request_for_data_hash', ext), 'the list on the shared record');
   if (trick === 'peek and vanish' && goesQuiet(g)) await need(() => keys.every(k => k === myKey || g.sheets[k]), 'the others to open');
   if (dies && trick === 'dies locked') { say('phone dies', { cid }); switchOff(); return; }
-  if (goesQuiet(g)) { say('goes quiet', { cid }); return; }
   const handIn = N.piecesToHandIn(g, myKey);
   if (/^wrong piece/.test(trick) && myKey === keys[0]) handIn[keys.at(-1)] = 'ab'.repeat(32);
   const open = { t: 'sheet', cid, sheet, pieces: handIn };
+  if (goesQuiet(g)) {
+    if (/come back/.test(trick)) { await nap(18000); say('comes back', { cid }); }
+    else {
+      say('goes quiet', { cid });
+      // Its scores reach one phone only, at the very moment the organiser finishes.
+      if (/last second/.test(trick) && myKey === keys.at(-1)) { await need(() => g.closing, 'the organiser to finish', CHOICE_MS); await tell([keys[0]], open); }
+      return;
+    }
+  }
   N.hear(g, myKey, open);
   const delivered = tell(others, open);
   if (dies) { await delivered; say('phone dies', { cid }); switchOff(); return; }
-  if (!await allSheets(cid, g, patience(60000))) return;
-  await need(() => g.said, 'the announcement');
+  const got = await allSheets(cid, g, sheetWait());
+  if (!got) return;
+  await awaitChoice(cid, g, others, got === 'decided' ? CHOICE_MS : 90000);
+  // Left out? An honest organiser says it is closing before it finishes without anybody.
+  // With no such note, my scores were hidden: carry on, and the check fails.
+  if (g.said.unopened?.includes?.(me) && await until(() => g.closing, 3000)) { say('finished without my scores', { cid }); return; }
 
   // My own check, then the quick exchange: seal, hold every seal, only then open.
   const said = { list: g.list, opened: sheetsOf(g), announced: g.said };
@@ -415,7 +472,7 @@ async function judge(cid, g) {
   muted = false;
   if (trick === 'slow but here' && myKey === keys.at(-1)) await nap(22000);
   if (straggler && trick === 'late and different') outcome = 'UnableToAssess';
-  say('checks', { cid, outcome, totals: g.said.totals });
+  say('checks', { cid, outcome, totals: g.said.totals, order: g.said.order });
   const { lockNote, openNote } = await N.sealAnswer(g, cid, myKey, outcome);
   N.hear(g, myKey, lockNote);
   const send = trick === 'two answers' && myKey === keys[0] ? await twoFaced(cid, g, others) : note => tell(others, note);
@@ -443,7 +500,8 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (c.trick) trick = c.trick;
   if (c.dies) dies = true;
   if (c.scan) join(c.scan).catch(fault);
-  if (c.start) organise(c.cid, c.start).catch(fault);
+  if (c.finishNow) { finishNow.add(c.cid); wake(); }
+  if (c.start) organise(c.cid, c.start, c.rules ?? {}).catch(fault);
   if (c.tap) tapFinish(c.cid);
   if (c.off) switchOff();
 });

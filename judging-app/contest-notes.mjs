@@ -11,7 +11,7 @@
  *
  * No network code here, so every rule can be tested on its own.
  */
-import { decidedWinner, fingerprint, newSecret, totals } from '../demo/contest-check.mjs';
+import { canonical, decidedPlaces, fingerprint, fullMarks, newSecret, placesOf, rulesProblem, totals } from '../demo/contest-check.mjs';
 import { isPiece, lockCopy, openCopy } from './key-pieces.mjs';
 
 /** Fewest and most judges the app allows. Ten is a choice, not a technical wall: see README. */
@@ -20,6 +20,7 @@ export const MIN_JUDGES = 3, MAX_JUDGES = 10;
 export const newContest = () => ({
   card: null, organiser: null, list: null, said: null,
   locks: {}, myPieces: {}, holding: {}, sheets: {}, handedIn: {}, rebuilt: {}, passedOn: {}, answerLocks: {}, answers: {},
+  closing: false, closed: {}, held: null,
   taps: {}, without: [], uncounted: [], saved: {},
 });
 
@@ -34,7 +35,20 @@ export function cardProblem(card) {
   if (!Array.isArray(js) || !js.every(j => typeof j?.key === 'string' && typeof j?.name === 'string')) return 'the list of judges is malformed';
   if (js.length < MIN_JUDGES || js.length > MAX_JUDGES) return `a contest needs ${MIN_JUDGES} to ${MAX_JUDGES} judges`;
   if (new Set(js.map(j => j.key)).size !== js.length || new Set(js.map(j => j.name)).size !== js.length) return 'a judge is listed twice';
-  return null;
+  return Array.isArray(card.entries) ? rulesProblem(card) : 'the list of entries is malformed';
+}
+
+/** The optional rules of a contest: weighted criteria, picks instead of scores, and how many places are awarded. */
+export const rulesOf = x => Object.fromEntries(['criteria', 'picks', 'places'].filter(k => Object.hasOwn(x, k)).map(k => [k, x[k]]));
+
+/**
+ * Is the organiser's locked list what every judge agreed to? The same locks that
+ * reached this phone, and the entries and rules shown before scoring.
+ */
+export function listIsAsAgreed(g) {
+  const { list, card } = g, js = card.judges;
+  return Object.keys(list.locks ?? {}).length === js.length && js.every(j => list.locks[j.name] === g.locks[j.key]?.f)
+    && canonical([list.entries, rulesOf(list)]) === canonical([card.entries, rulesOf(card)]);
 }
 /** Everyone who holds a piece of this judge's key: the other judges and the organiser. */
 const holdersOf = (g, key) => [...judgeKeys(g).filter(k => k !== key), g.organiser];
@@ -64,6 +78,8 @@ export function hear(g, from, m) {
     case 'saved':
       if (['sealed', 'opened'].includes(m.step) && Number.isInteger(m.round) && m.round >= 0 && m.round < MAX_JUDGES) savedNotes(g, m.round, m.step)[from] = true;
       break;
+    case 'closing': if (from === g.organiser) g.closing = true; break;
+    case 'closed': if (Array.isArray(m.held)) g.closed[from] ??= m.held; break;
     case 'list': if (from === g.organiser) g.list ??= m.list; break;
     case 'announce': if (from === g.organiser) g.said ??= m.said; break;
   }
@@ -163,14 +179,52 @@ export const passOnNotes = g => judgeKeys(g).filter(k => g.sheets[k]).map(k => (
 
 /**
  * What the organiser may announce while some sheets stay shut, or null when
- * those sheets could still change the winner.
+ * those sheets could still change the winner. With several places, only those
+ * that are certain are named: perhaps 1st, but not yet 2nd.
  */
 export function announceWithout(g) {
   const shut = g.card.judges.filter(j => !g.sheets[j.key]).map(j => j.name).sort();
   if (!shut.length || shut.length === g.card.judges.length) return null;
-  const sums = totals(judgeKeys(g).map(k => g.sheets[k]).filter(Boolean), g.card.entries), winner = decidedWinner(sums, shut.length);
-  return winner === null ? null : { totals: sums, winner, unopened: shut };
+  const sums = totals(judgeKeys(g).map(k => g.sheets[k]).filter(Boolean), g.card.entries, g.card.criteria), { places } = g.card;
+  const order = decidedPlaces(sums, shut.length, fullMarks(g.card), places);
+  return order.length ? { totals: sums, winner: order[0], ...(places && { order }), unopened: shut } : null;
 }
+
+/** What the organiser announces once every sheet is open. */
+export function announceAll(sums, { places }) {
+  const order = placesOf(sums, places ?? 1);
+  return { totals: sums, winner: order[0], ...(places && { order }) };
+}
+
+// ── Finish now, or wait? ────────────────────────────────────────────────────
+// When the shut sheets cannot change the winner, every phone says so and the
+// organiser chooses. Waiting costs nothing: a sheet that turns up still counts.
+// Finishing needs care, because a sheet can land on one phone at that very
+// moment, and an honest organiser would then look like a cheat.
+
+/**
+ * The organiser is finishing. Note which sheets this phone holds right now, and
+ * return the note that tells everyone; null if there is nothing to answer.
+ * `gaveUp`: this phone has itself waited its full time. Without that, an
+ * organiser could close early to keep out a sheet that is on its way.
+ */
+export function closeSheets(g, gaveUp) {
+  if (!g.closing || !gaveUp || g.held) return null;
+  g.held = judgeKeys(g).filter(k => g.sheets[k]);
+  return { t: 'closed', cid: g.card.cid, held: g.held };
+}
+
+/** Organiser: has every judge whose sheet is open answered, and do I hold all the sheets they held? */
+export const allClosed = g => judgeKeys(g).filter(k => g.sheets[k]).every(k => g.closed[k])
+  && Object.values(g.closed).flat().every(k => g.sheets[k] || !judgeKeys(g).includes(k));
+
+/**
+ * The sheets this contest is checked with. One declared shut is left out only if
+ * it reached this phone after it answered `closed`. One held before that stays
+ * in, and the check then fails: the organiser hid it.
+ */
+export const sheetsToCheck = g => g.card.judges
+  .filter(j => g.sheets[j.key] && !(g.held && !g.held.includes(j.key) && g.said?.unopened?.includes?.(j.name))).map(j => g.sheets[j.key]);
 
 /** The judges checking: everyone except those this contest was finished without. */
 export const checkers = g => { const out = finishedWithout(g); return judgeKeys(g).filter(k => !out.includes(k)); };

@@ -1,6 +1,6 @@
 # Ways of judging, and a result you can share: one-page plan
 
-**Status:** plan, 2026-12-28. Nothing here is built. Part of the [judging app plan](JUDGING_APP_PLAN.md).
+**Status:** plan, 2026-12-28. Weighted criteria, places and picking favourites (step 1) work on pretend phones. The rest is not built. Part of the [judging app plan](JUDGING_APP_PLAN.md).
 
 ## Why
 
@@ -16,6 +16,13 @@ The organiser sets up to six criteria, each with a weight: taste 50, looks 30, o
 - **The criteria and weights are locked with the list of judges**, before scoring. Nobody can change the rules after seeing the scores.
 - One criterion at 100 is exactly what we have today, so simple contests stay simple.
 
+### 1st, 2nd, 3rd
+
+- **Places.** The organiser says how many places are awarded, from 1 up to every entry. The judges' phones check the whole order, not just the winner.
+- **Picking favourites.** Instead of scoring, each judge can pick a 1st, 2nd and 3rd. **The organiser sets how many picks and what each is worth**, up to 100 points: 5, 3, 1, or 25, 18, 15, 12. The app starts by suggesting 3, 2, 1 for three prizes, 4, 3, 2, 1 for four, and so on. A lower pick can never be worth more than a higher one. Picks and weighted criteria cannot be mixed.
+- **The points matter:** the same votes can give a different winner under 3, 2, 1 and 10, 2, 1. So they are locked before judging, like the weights, and every judge sees them first.
+- **Ties** show in the totals, and tied entries may be listed either way round for now. A tie-break rule is a later step.
+
 ## 2. Sitting out an entry
 
 A judge taps "I know this person" instead of scoring. It is sealed with their other scores.
@@ -29,6 +36,10 @@ A judge taps "I know this person" instead of scoring. It is sealed with their ot
 ## 3. "Already decided", with both of these
 
 The rule stays the same: name a winner only if nothing on the shut sheets could change it. The sums change, because a shut sheet may also have sat out. The app tries the worst case for each rival, and if unsure, names no winner.
+
+When the winner is certain, the phones say so and the organiser chooses to finish or to wait. That choice cannot change who wins.
+
+With several places, the app names only the certain ones, from 1st down. It may say "1st is certain, 2nd and 3rd are not", so finishing early can mean giving up the lower places.
 
 ## 4. Print and share
 
@@ -59,12 +70,12 @@ After checking, each judge's phone signs the result with its own key. The page c
 
 ## Build order: stop at any step that fails
 
-1. **Weighted criteria**, in the check file and on pretend phones, with the cheat of changing a weight afterwards.
+1. **Weighted criteria, places and picks**, in the check file and on pretend phones, with the cheat of changing a weight afterwards.
 2. **Sitting out**, with the averages and the new "already decided" sums tested against every possible shut sheet.
 3. **Signing**, in the small module that passes notes between phones. ValiChord's own rules do not change.
 4. **The share page and printout.** Try the ten-judge QR code from real paper before promising it.
 
-**Later, if wanted:** ranking instead of scoring, dropping the highest and lowest score, a tie-break rule chosen beforehand, comments, a pass/fail first round.
+**Later, if wanted:** dropping the highest and lowest score, a tie-break rule chosen beforehand, comments, a pass/fail first round.
 
 ## Not known yet
 

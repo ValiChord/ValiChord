@@ -21,7 +21,19 @@
  *
  *        two go quiet, decided, finish (two sheets stay shut but cannot change the winner; needs JUDGES=5)
  *        wrong piece, decided, finish (one sheet stays shut but cannot change the winner)
+ *          In both, the organiser is told the winner is certain and presses "finish now".
+ *        two go quiet, decided, wait (the organiser does not press it: nothing may be announced)
+ *        two go quiet, decided, come back (the organiser waits, both return: a full result)
+ *        two go quiet, decided, last second, finish (a missing sheet reaches one phone just as the organiser finishes)
  *        hides a sheet (the organiser says an opened sheet stayed shut)
+ *
+ *        weights (three weighted criteria)
+ *        weights, changes a weight | weights, drops them | weights, wrong sums | shuffles entries (organiser cheats)
+ *        two go quiet, weights, decided, finish (needs JUDGES=5)
+ *        places (scores out of ten, awarding 1st, 2nd and 3rd) | picks (judges choose a 1st, 2nd and 3rd)
+ *        picks, own points (5, 3 and 1 instead of 3, 2 and 1)
+ *        picks, wrong order | picks, fewer places | picks, changes the points (organiser cheats)
+ *        wrong piece, picks, decided, finish (1st is certain, 2nd and 3rd are not; needs JUDGES=5)
  *
  * JUDGES=5 changes the number of judges (default 3).
  *
@@ -94,7 +106,9 @@ if (!qr || !await wait(() => count('sees judge') >= JUDGES, 200000)) { console.l
 else {
   joining = false;
   // The quiet judge's scores must be in the totals every living phone agrees with.
-  const fullTotals = cid => [0, 1, 2, 3].map(j => phones.slice(1).reduce((t, _, n) => t + ((n + 1) * 3 + j * 2 + cid.length) % 6 + 4, 0));
+  const CRITERIA = [{ name: 'Taste', weight: 50 }, { name: 'Looks', weight: 30 }, { name: 'Originality', weight: 20 }];
+  const fullTotals = (cid, weighted) => [0, 1, 2, 3].map(j => phones.slice(1).reduce((t, _, n) => t
+    + (weighted ? CRITERIA : [{ weight: 1 }]).reduce((p, { weight }, c) => p + weight * (((n + 1) * 3 + j * 2 + c + cid.length) % 6 + 4), 0), 0));
   const countedAnyway = s => s.checks.length === JUDGES - 1 && s.checks.every(c => c.outcome === 'Reproduced' && String(c.totals) === String(s.full))
     && s.quick === 0 && s.incomplete === JUDGES && s.waiting.length === JUDGES && s.waiting.every(w => w === LAST);
   // Everyone still there shows the same shortened check, and the record itself says how many checked.
@@ -104,10 +118,10 @@ else {
     && s.quicks.every(q => q.agreed && (q.by ?? JUDGES) === JUDGES - out + counted && (counted || (q.of === JUDGES && q.without.includes(LAST))) && q.outcomes.every(o => o === 'Reproduced'))
     && s.checks.every(c => String(c.totals) === String(s.full));
   // A winner is named with sheets still shut: marked as partial on every phone and on the record.
-  const decided = (s, shut) => { const left = ALL - shut; return s.quicks.length === left && s.results === left && s.same && !s.faults && !s.caught && !s.noResult.length
+  const decided = (s, shut, marks = 10, open = JUDGES - shut) => { const left = ALL - shut; return s.quicks.length === left && s.results === left && s.same && !s.faults && !s.caught && !s.noResult.length
     && s.records.length === left && s.records.every(r => r.outcome === 'PartiallyReproduced' && r.checkers === JUDGES - shut)
     && s.quicks.every(q => q.agreed && q.outcomes.every(o => o === 'PartiallyReproduced'))
-    && s.checks.length === JUDGES - shut && s.checks.every(c => c.totals[0] === (JUDGES - shut) * 10); };
+    && s.checks.length === JUDGES - shut && s.checks.every(c => c.totals[0] === open * marks); };
   const lateShown = (s, outcome, agrees) => finished(s, ALL) && s.late.length === ALL && s.late.every(l => l.name === LAST && l.outcome === outcome && l.agrees === agrees);
   // What each game must end in. Anything else is a failure.
   const expected = {
@@ -136,6 +150,28 @@ else {
     'quiet, one will not tap': s => s.quick === 0 && s.incomplete === JUDGES && s.taps.length === 1 && s.taps[0].stillToTap.length === JUDGES - 2 && !s.results,
     'two go quiet, decided, finish': s => decided(s, 2),
     'wrong piece, decided, finish': s => decided(s, 1),
+    'two go quiet, weights, decided, finish': s => decided(s, 2, 1000),
+    'two go quiet, decided, last second, finish': s => s.results === JUDGES - 1 && s.same && !s.faults && !s.caught
+      && s.quicks.length === JUDGES - 1 && s.quicks.every(q => q.agreed && !q.outcomes.includes('FailedToReproduce'))
+      && s.checks.length === JUDGES - 2 && new Set(s.checks.map(c => `${c.outcome} ${c.totals}`)).size === 1,
+    'two go quiet, decided, wait': s => s.decided === JUDGES - 1 && !s.checks.length && !s.results && !s.quick && !s.faults && !s.noResult.length,
+    'two go quiet, decided, come back': s => s.results === ALL && s.quick === ALL && s.same && !s.faults && !s.caught && s.decided === JUDGES - 1
+      && s.outcomes.every(o => o === 'Reproduced') && s.records.every(r => r.outcome === 'Reproduced' && r.checkers === JUDGES),
+    places: s => expected.weights(s) && s.checks.every(c => c.order.length === 3 && c.order.every((e, i) => !i || c.totals[c.order[i - 1]] >= c.totals[e])),
+    // All but Judge 1 pick Carrot, Lemon, Ginger; Judge 1 picks Lemon, Carrot, Ginger.
+    picks: s => expected.honest(s) && s.checks.length === JUDGES && s.checks.every(c => c.outcome === 'Reproduced'
+      && String(c.totals) === String([3 + 2 * (JUDGES - 1), 2 + 3 * (JUDGES - 1), 0, JUDGES]) && String(c.order) === '1,0,3'),
+    'picks, own points': s => expected.honest(s) && s.checks.length === JUDGES && s.checks.every(c => c.outcome === 'Reproduced'
+      && String(c.totals) === String([5 + 3 * (JUDGES - 1), 3 + 5 * (JUDGES - 1), 0, JUDGES]) && String(c.order) === '1,0,3'),
+    'picks, changes the points': s => expected['weights, changes a weight'](s),
+    'picks, wrong order': s => expected['wrong winner'](s),
+    'picks, fewer places': s => expected['weights, changes a weight'](s),
+    'wrong piece, picks, decided, finish': s => decided(s, 1, 3) && s.checks.every(c => String(c.order) === '0') && s.certain === '1 of 3',
+    weights: s => expected.honest(s) && s.outcomes.every(o => o === 'Reproduced') && s.checks.length === JUDGES && s.checks.every(c => String(c.totals) === String(s.full)),
+    'weights, changes a weight': s => s.refused === JUDGES && s.results === 0 && s.quick === 0,
+    'weights, drops them': s => expected['weights, changes a weight'](s),
+    'shuffles entries': s => expected['weights, changes a weight'](s),
+    'weights, wrong sums': s => expected['wrong winner'](s),
     'hides a sheet': s => s.results === ALL && s.quick === ALL && s.outcomes.every(o => o === 'FailedToReproduce'),
     'two go quiet': s => s.noResult.length === JUDGES - 1 && s.noResult.every(e => e.shut.length === 2 && !e.blamed.length) && !s.checks.length,
     'wrong piece': s => s.noResult.length === JUDGES && s.noResult.every(e => e.shut.join() === LAST && e.blamed.join() === 'Judge 1') && !s.checks.length,
@@ -146,7 +182,7 @@ else {
     const cid = `c-${crypto.randomBytes(4).toString('hex')}`;
     phones.forEach((_, i) => press(i, { trick: game }));
     if (dying) press(JUDGES, { dies: 1 });
-    press(0, { cid, start: ['Lemon', 'Carrot', 'Plum', 'Ginger'] });
+    press(0, { cid, start: ['Lemon', 'Carrot', 'Plum', 'Ginger'], rules: { ...(/weights/.test(game) && { criteria: CRITERIA }), ...(/picks/.test(game) && { picks: /own points/.test(game) ? [5, 3, 1] : [3, 2, 1] }), ...(/picks|places/.test(game) && { places: 3 }) } });
     const of = ev => seen.filter(e => e.cid === cid && e.ev === ev);
     // A phone that stopped may have shown a result before it did. Only the others are marked.
     const stillOn = e => !of('goes quiet').some(q => q.who === e.who);
@@ -154,16 +190,18 @@ else {
     const taps = /finish|late|tap/.test(game), tapped = new Set();
     const pressButtons = () => of('button').filter(e => !tapped.has(e.who + e.finishWithout) && (game !== 'quiet, one will not tap' || e.who === 'Judge 1'))
       .forEach(e => { tapped.add(e.who + e.finishWithout); press(Number(e.who.split(' ')[1]), { tap: 1, cid }); });
-    const left = /late/.test(game) ? ALL : /^one then|^two go quiet, d/.test(game) ? JUDGES - 1 : JUDGES;
-    const settled = () => (taps && pressButtons(), (taps || game === 'stops before saving') && of('has the result').length >= left && (left < ALL || of('late check').length >= ALL)) || (silent ? of('quick result INCOMPLETE').length >= JUDGES || of('NO RESULT').length >= (game === 'two go quiet' ? JUDGES - 1 : JUDGES) : false)
+    const left = /late/.test(game) ? ALL : /^one then|^two go quiet, [dw]/.test(game) ? JUDGES - 1 : JUDGES;
+    const choose = () => of('already decided').filter(e => e.choice && !tapped.has('choice')).forEach(() => { tapped.add('choice'); press(0, { finishNow: 1, cid }); });
+    const settled = () => (taps && (pressButtons(), choose()), (taps || game === 'stops before saving') && of('has the result').length >= left && (left < ALL || of('late check').length >= ALL)) || (silent ? of('quick result INCOMPLETE').length >= JUDGES || of('NO RESULT').length >= (game === 'two go quiet' ? JUDGES - 1 : JUDGES) : false)
       || (!silent && !dying && of('FAULT').length) || of('has the result').length === ALL || (!silent && of('STOPPED').length)
+      || (/decided, wait/.test(game) && of('already decided').length >= left && Date.now() - of('already decided').at(-1).at > 12000)
       || (game === 'two stories' && of('CAUGHT').length === ALL)
       || (of('quick result INCOMPLETE').length >= JUDGES && (game === 'phone dies' || of('could not reach').length >= JUDGES));
     await wait(settled, 100000);
     await new Promise(r => setTimeout(r, 300));
     const start = of('announces')[0]?.at, last = ev => (start && of(ev).length === ALL ? ((of(ev).at(-1).at - start) / 1000).toFixed(1) : null);
     const files = phones.map((_, i) => { try { return fs.readFileSync(`${RUN}/p${i}/result-${cid}.json`, 'utf8'); } catch { return null; } }).filter(Boolean);
-    const s = { full: fullTotals(cid), checks: of('checks'), noResult: of('NO RESULT'), quick: of('quick result').length, results: files.length, same: new Set(files).size === 1, caught: of('CAUGHT').length,
+    const s = { full: fullTotals(cid, /weights/.test(game)), decided: of('already decided').length, certain: of('already decided').map(e => `${e.certain} of ${e.places}`)[0], checks: of('checks'), noResult: of('NO RESULT'), quick: of('quick result').length, results: files.length, same: new Set(files).size === 1, caught: of('CAUGHT').length,
       quicks: [...new Map(seen.filter(e => e.cid === cid && stillOn(e) && /^quick result( changed)?$/.test(e.ev)).map(e => [e.who, e])).values()], records: of('has the record'), late: of('late check').filter(stillOn), taps: of('taps finish'), buttons: of('button').length, faults: of('FAULT').length,
       refused: of('REFUSED').length, incomplete: of('quick result INCOMPLETE').length, waiting: of('waiting for').map(e => e.names.join('+')), missed: of('could not reach').map(e => e.n), outcomes: of('quick result').flatMap(e => e.outcomes) };
     const ok = expected[game]?.(s) && !(of('FAULT').length && !(silent || dying || game === 'two stories'));
