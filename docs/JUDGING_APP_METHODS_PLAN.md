@@ -1,6 +1,6 @@
 # Ways of judging, and a result you can share: one-page plan
 
-**Status:** plan, 2026-12-28. Weighted criteria, places and picking favourites (step 1) work on pretend phones. The rest is not built. Part of the [judging app plan](JUDGING_APP_PLAN.md).
+**Status:** plan, 2026-12-28. Weighted criteria, places and picking favourites (step 1) work on pretend phones. Sitting out (step 2) does too. The rest is not built. Part of the [judging app plan](JUDGING_APP_PLAN.md).
 
 ## Why
 
@@ -25,7 +25,7 @@ The organiser sets up to six criteria, each with a weight: taste 50, looks 30, o
 
 ## 2. Sitting out an entry
 
-A judge taps "I know this person" instead of scoring. It is sealed with their other scores.
+A judge taps "I know this person" before scoring. **It is said openly, not sealed** (changed from the first plan): it gives away no scores, every phone can see at once if too few judges are left, and the organiser cannot hide it later. The other judges and the organiser do see who sat out. The permanent record shows only how many judges scored each entry.
 
 - Entries are then compared by **average**, not total, or an entry would lose points for having an honest judge.
 - **More than half the judges must score every entry.** If not, the app says so before anything opens.
@@ -35,7 +35,7 @@ A judge taps "I know this person" instead of scoring. It is sealed with their ot
 
 ## 3. "Already decided", with both of these
 
-The rule stays the same: name a winner only if nothing on the shut sheets could change it. The sums change, because a shut sheet may also have sat out. The app tries the worst case for each rival, and if unsure, names no winner.
+The rule stays the same: name a winner only if nothing on the shut sheets could change it. The phones already know who sat out, even for a shut sheet. The app tries the worst case for each rival, and if unsure, names no winner.
 
 When the winner is certain, the phones say so and the organiser chooses to finish or to wait. That choice cannot change who wins.
 

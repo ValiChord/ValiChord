@@ -351,6 +351,13 @@ async function twoFaced(cid, g, others) {
   };
 }
 
+/** Has sitting out left an entry with too few judges? Every phone says so, and stops before any score opens. */
+function tooFewLeft(cid, g) {
+  const few = N.tooFewJudges(g);
+  if (few.length) say('REFUSED', { cid, why: `too few judges left for ${few.join(', ')}` });
+  return few.length > 0;
+}
+
 async function organise(cid, entries, rules) {
   const { criteria } = rules;
   const g = contest(cid);
@@ -363,6 +370,7 @@ async function organise(cid, entries, rules) {
   setTimeout(stop, 120000);
   tell(keys, { t: 'roster', cid, card: g.card });
   const held = await need(() => N.holdingNote(g, myKey), 'locks');
+  if (tooFewLeft(cid, g)) { stop(); return; }
   if (held.bad) { say('REFUSED', { cid, why: `bad key piece from ${held.bad.join(', ')}` }); return; }
   N.hear(g, myKey, held.note);
   tell(keys, held.note);
@@ -373,7 +381,8 @@ async function organise(cid, entries, rules) {
     const name = g.card.judges[1].name;
     locks[name] = await K.fingerprint({ judge: name, scores: Object.fromEntries(entries.map(e => [e, 1])), secret: K.newSecret() });
   }
-  g.list = { contest: cid, entries, ...rules, locks };
+  g.list = { contest: cid, entries, ...rules, ...N.sittingOut(g), locks };
+  if (trick === 'sits out, drops it') g.list.out = {};
   const [first, second, ...rest] = criteria ?? [];
   const twisted = criteria && [{ ...first, weight: first.weight - 10 }, { ...second, weight: second.weight + 10 }, ...rest];
   if (trick === 'weights, changes a weight') g.list.criteria = twisted;
@@ -387,7 +396,7 @@ async function organise(cid, entries, rules) {
   const handIn = { t: 'pieces', cid, pieces: N.piecesToHandIn(g, myKey) };
   N.hear(g, myKey, handIn);
   tell(keys, handIn);
-  const got = await allSheets(cid, g, /swap a judge|changes a weight|drops them|shuffles|fewer places|changes the points/.test(trick) ? 8000 : sheetWait());
+  const got = await allSheets(cid, g, /swap a judge|changes a weight|drops them|shuffles|fewer places|changes the points|drops it/.test(trick) ? 8000 : sheetWait());
   if (got === 'decided') await finishOrWait(cid, g, keys);
   if (!got) {
     say('STOPPED', { cid, opened: Object.keys(g.sheets).length });
@@ -395,7 +404,7 @@ async function organise(cid, entries, rules) {
   }
   if (trick === 'hides a sheet') delete g.sheets[keys.at(-1)];
   const totals = K.totals(sheetsOf(g), entries, trick === 'weights, wrong sums' ? twisted : criteria);
-  const truth = N.announceWithout(g) ?? N.announceAll(totals, rules), lie = { totals, winner: totals.indexOf(Math.min(...totals)) };
+  const truth = N.announceWithout(g) ?? N.announceAll(totals, trick === 'sits out, wrong winner' ? { ...g.list, sitOut: undefined } : g.list), lie = { totals, winner: totals.indexOf(Math.min(...totals)) };
   g.said = trick === 'wrong winner' ? lie : truth;
   if (trick === 'picks, wrong order') g.said.order = [truth.order[0], truth.order[2], truth.order[1]];
   const metrics = totals.map((t, j) => ({ metric_name: `entry ${j + 1} total`, produced_value: String(t), expected_value: String(t), within_tolerance: true }));
@@ -417,12 +426,16 @@ async function judge(cid, g) {
   const card = await K.fingerprint(g.card);
   const clear = /decided|hides/.test(trick); // everybody loves the first entry
   const mark = (j, c) => (clear ? (j ? 1 : 10) : (i * 3 + j * 2 + c + cid.length) % 6 + 4);
+  // Sitting out: Judge 2 knows somebody. Lemon has the best average, Carrot the biggest total.
+  const knows = !g.card.sitOut ? -1 : i === 2 ? (clear ? 1 : 0) : i === 3 && trick === 'sits out, too few left' ? 0 : -1;
   // Picks: this judge's favourites, best first.
   const n = g.card.entries.length, best = Array.from({ length: g.card.picks?.length ?? 0 }, (_, p) => (clear ? (p ? 1 + (i + p) % (n - 1) : 0) : p === 2 ? 3 : (p + (i > 1)) % 2));
-  const sheet = { judge: me, scores: Object.fromEntries(g.card.entries.map((e, j) => [e, g.card.picks ? (best.includes(j) ? g.card.picks[best.indexOf(j)] : 0) : g.card.criteria ? g.card.criteria.map((_, c) => mark(j, c)) : mark(j, 0)])), secret: K.newSecret() };
+  const sheet = { judge: me, scores: Object.fromEntries(g.card.entries.map((e, j) => [e, j === knows ? K.SAT_OUT : g.card.sitOut && !clear ? [9, 7, 3, 1][j] : g.card.picks ? (best.includes(j) ? g.card.picks[best.indexOf(j)] : 0) : g.card.criteria ? g.card.criteria.map((_, c) => mark(j, c)) : mark(j, 0)])), secret: K.newSecret() };
   const { note, pieces } = await N.lockSheet(g, myKey, sheet);
   N.hear(g, myKey, note);
   for (const [k, piece] of Object.entries(pieces)) tell([k], { ...note, piece });
+  await need(() => keys.every(k => g.locks[k]), 'everyone to lock');
+  if (tooFewLeft(cid, g)) return;
   // Scores are locked only once everybody holds their piece of everybody's key.
   const held = await need(() => N.holdingNote(g, myKey), 'everyone to lock');
   if (held.bad) { say('REFUSED', { cid, why: `bad key piece from ${held.bad.join(', ')}` }); return; }
@@ -472,7 +485,7 @@ async function judge(cid, g) {
   muted = false;
   if (trick === 'slow but here' && myKey === keys.at(-1)) await nap(22000);
   if (straggler && trick === 'late and different') outcome = 'UnableToAssess';
-  say('checks', { cid, outcome, totals: g.said.totals, order: g.said.order });
+  say('checks', { cid, outcome, totals: g.said.totals, order: g.said.order, winner: g.said.winner });
   const { lockNote, openNote } = await N.sealAnswer(g, cid, myKey, outcome);
   N.hear(g, myKey, lockNote);
   const send = trick === 'two answers' && myKey === keys[0] ? await twoFaced(cid, g, others) : note => tell(others, note);

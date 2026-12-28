@@ -11,7 +11,7 @@
  *
  * No network code here, so every rule can be tested on its own.
  */
-import { canonical, decidedPlaces, fingerprint, fullMarks, newSecret, placesOf, rulesProblem, totals } from '../demo/contest-check.mjs';
+import { canonical, decidedPlaces, fingerprint, fullMarks, judgedBy, newSecret, placesOf, rulesProblem, SAT_OUT, tooFew, totals } from '../demo/contest-check.mjs';
 import { isPiece, lockCopy, openCopy } from './key-pieces.mjs';
 
 /** Fewest and most judges the app allows. Ten is a choice, not a technical wall: see README. */
@@ -38,8 +38,16 @@ export function cardProblem(card) {
   return Array.isArray(card.entries) ? rulesProblem(card) : 'the list of entries is malformed';
 }
 
-/** The optional rules of a contest: weighted criteria, picks instead of scores, and how many places are awarded. */
-export const rulesOf = x => Object.fromEntries(['criteria', 'picks', 'places'].filter(k => Object.hasOwn(x, k)).map(k => [k, x[k]]));
+/** The optional rules of a contest: weighted criteria, picks instead of scores, how many places are awarded, and whether judges may sit out. */
+export const rulesOf = x => Object.fromEntries(['criteria', 'picks', 'places', 'sitOut'].filter(k => Object.hasOwn(x, k)).map(k => [k, x[k]]));
+
+/** Who sits out what, as each judge told this phone: { out: { name: [entries] } }, or nothing if the contest does not allow it. */
+export const sittingOut = g => (g.card.sitOut
+  ? { out: Object.fromEntries(g.card.judges.map(j => [j.name, g.card.entries.filter(e => g.locks[j.key]?.out?.includes(e))]).filter(([, es]) => es.length)) } : {});
+/** The contest as this phone knows it, in the shape of the locked list. */
+const asList = g => ({ entries: g.card.entries, ...rulesOf(g.card), ...sittingOut(g), locks: Object.fromEntries(g.card.judges.map(j => [j.name, g.locks[j.key]?.f])) });
+/** Names of entries with too few judges left to score them. Known before anybody's scores open. */
+export const tooFewJudges = g => (g.card.sitOut ? tooFew(asList(g)).map(i => g.card.entries[i]) : []);
 
 /**
  * Is the organiser's locked list what every judge agreed to? The same locks that
@@ -48,7 +56,7 @@ export const rulesOf = x => Object.fromEntries(['criteria', 'picks', 'places'].f
 export function listIsAsAgreed(g) {
   const { list, card } = g, js = card.judges;
   return Object.keys(list.locks ?? {}).length === js.length && js.every(j => list.locks[j.name] === g.locks[j.key]?.f)
-    && canonical([list.entries, rulesOf(list)]) === canonical([card.entries, rulesOf(card)]);
+    && canonical([list.entries, rulesOf(list), list.out ?? null]) === canonical([card.entries, rulesOf(card), sittingOut(g).out ?? null]);
 }
 /** Everyone who holds a piece of this judge's key: the other judges and the organiser. */
 const holdersOf = (g, key) => [...judgeKeys(g).filter(k => k !== key), g.organiser];
@@ -63,7 +71,7 @@ export function hear(g, from, m) {
       if (!g.card) { g.card = m.card; g.organiser = from; }
       break;
     case 'lock':
-      if (!g.locks[from]) { g.locks[from] = { f: m.f, card: m.card, copy: m.copy, marks: m.marks }; g.myPieces[from] = m.piece; }
+      if (!g.locks[from]) { g.locks[from] = { f: m.f, card: m.card, copy: m.copy, marks: m.marks, ...(Array.isArray(m.out) && { out: m.out }) }; g.myPieces[from] = m.piece; }
       break;
     case 'holding': g.holding[from] ??= m.seen; break;
     case 'sheet': g.sheets[from] ??= m.sheet; g.handedIn[from] ??= m.pieces; break;
@@ -120,7 +128,8 @@ export async function lockSheet(g, key, sheet) {
   const { copy, pieces } = await lockCopy(sheet, holdersOf(g, key));
   const marks = {};
   for (const [h, p] of Object.entries(pieces)) marks[h] = await fingerprint(p);
-  return { note: { t: 'lock', cid: g.card.cid, f: await fingerprint(sheet), card: await fingerprint(g.card), copy, marks }, pieces };
+  const out = g.card.sitOut && { out: g.card.entries.filter(e => sheet.scores[e] === SAT_OUT) };
+  return { note: { t: 'lock', cid: g.card.cid, f: await fingerprint(sheet), card: await fingerprint(g.card), copy, marks, ...out }, pieces };
 }
 
 /**
@@ -185,14 +194,14 @@ export const passOnNotes = g => judgeKeys(g).filter(k => g.sheets[k]).map(k => (
 export function announceWithout(g) {
   const shut = g.card.judges.filter(j => !g.sheets[j.key]).map(j => j.name).sort();
   if (!shut.length || shut.length === g.card.judges.length) return null;
-  const sums = totals(judgeKeys(g).map(k => g.sheets[k]).filter(Boolean), g.card.entries, g.card.criteria), { places } = g.card;
-  const order = decidedPlaces(sums, shut.length, fullMarks(g.card), places);
+  const sums = totals(judgeKeys(g).map(k => g.sheets[k]).filter(Boolean), g.card.entries, g.card.criteria), { places, sitOut } = g.card, list = asList(g);
+  const order = decidedPlaces(sums, sitOut ? judgedBy(list, shut) : shut.length, fullMarks(list), places, sitOut && judgedBy(list));
   return order.length ? { totals: sums, winner: order[0], ...(places && { order }), unopened: shut } : null;
 }
 
 /** What the organiser announces once every sheet is open. */
-export function announceAll(sums, { places }) {
-  const order = placesOf(sums, places ?? 1);
+export function announceAll(sums, list) {
+  const { places } = list, order = placesOf(sums, places ?? 1, list.sitOut && judgedBy(list));
   return { totals: sums, winner: order[0], ...(places && { order }) };
 }
 

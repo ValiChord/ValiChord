@@ -16,6 +16,10 @@
  * The organiser sets how many, and the points for each: here a 1st is worth 5,
  * a 2nd 3, a 3rd 1, everything else 0. (Not with criteria.)
  *
+ * With  sitOut: true  a judge may sit out an entry ("I know this person"). They
+ * say so before scoring, and it is locked in the list: out: { judge: [entries] }.
+ * Their score for it is the word 'out'. Entries are then compared by average.
+ *
  * With  places: 3  the contest awards 1st, 2nd and 3rd, and the announcement
  * has  order: [entry positions, best first]. Without it there is one winner.
  *
@@ -71,6 +75,7 @@ export function rulesProblem(rules) {
   const has = k => Object.hasOwn(rules, k), upTo = n => Number.isInteger(n) && n >= 1 && n <= rules.entries.length;
   if (has('criteria') && !criteriaOk(rules.criteria)) return 'the criteria or their weights are not allowed';
   if (has('picks') && (!picksOk(rules.picks, rules.entries) || has('criteria'))) return 'the picks or their points are not allowed';
+  if (has('sitOut') && rules.sitOut !== true) return 'the rule about sitting out is not allowed';
   if (has('places') && !upTo(rules.places)) return 'the number of places is not allowed';
   return null;
 }
@@ -78,29 +83,52 @@ export function rulesProblem(rules) {
 /** The most one sheet can give one entry. */
 export const fullMarks = ({ criteria, picks }) => (criteria ? ALL_WEIGHTS * MAX_SCORE : picks?.[0] ?? MAX_SCORE);
 const points = (score, criteria) => (criteria ? criteria.reduce((sum, c, i) => sum + c.weight * score[i], 0) : score);
+export const SAT_OUT = 'out';
 
 export function totals(sheets, entries, criteria) {
-  return entries.map(e => sheets.reduce((sum, s) => sum + points(s.scores[e], criteria), 0));
+  return entries.map(e => sheets.reduce((sum, s) => sum + (s.scores[e] === SAT_OUT ? 0 : points(s.scores[e], criteria)), 0));
 }
 
-/** Positions of the top entries: more than one when there is a tie. */
-export function leaders(sums) {
-  const top = Math.max(...sums);
-  return sums.flatMap((t, i) => (t === top ? [i] : []));
+/** The entries this judge sits out. */
+export const outOf = ({ out }, judge) => (isObj(out) && Object.hasOwn(out, judge) ? out[judge] : []);
+/** How many of these judges score each entry. */
+export const judgedBy = (list, judges = Object.keys(list.locks)) => list.entries.map(e => judges.filter(j => !outOf(list, j).includes(e)).length);
+/** Positions of entries scored by half the judges or fewer: too few to be fair. */
+export const tooFew = list => judgedBy(list).flatMap((n, i) => (n * 2 > Object.keys(list.locks).length ? [] : [i]));
+
+/** Who sits out what must be readable, and leave enough judges and enough entries to pick from. */
+function outProblem(list) {
+  const { sitOut, out, entries, locks, picks = [] } = list;
+  if (!sitOut) return Object.hasOwn(list, 'out') ? 'this contest does not let judges sit out' : null;
+  const ok = isObj(out) && Object.entries(out).every(([j, es]) => Object.hasOwn(locks, j) && Array.isArray(es) && es.length > 0
+    && new Set(es).size === es.length && es.every(e => entries.includes(e)) && entries.length - es.length >= picks.length);
+  if (!ok) return 'the list of who sits out is malformed';
+  return tooFew(list).length ? 'an entry was left with too few judges' : null;
 }
+
+/** Above zero if entry i did better than j. Averages, compared in whole numbers so nothing is rounded. */
+const better = (sums, counts, i, j) => sums[i] * (counts?.[j] ?? 1) - sums[j] * (counts?.[i] ?? 1);
+
+/** Positions of the top entries: more than one when there is a tie. `counts`: judges per entry, if some sat out. */
+export const leaders = (sums, counts) => sums.flatMap((_, i) => (sums.every((_, j) => better(sums, counts, i, j) >= 0) ? [i] : []));
 
 /** Positions of the best `n` entries, best first. Ties go in list order. */
-export const placesOf = (sums, n) => sums.map((t, i) => [t, i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, n).map(([, i]) => i);
+export const placesOf = (sums, n, counts) => sums.map((_, i) => i).sort((i, j) => better(sums, counts, j, i) || i - j).slice(0, n);
 
 /**
  * The places, from 1st down, that `shut` unopened sheets cannot change whatever
  * they say. Stops at the first uncertain one, so 1st may be certain while 2nd is
  * still open. Each sheet could give one entry full marks and its rival nothing,
  * so every gap must be MORE than that: equal would allow a tie.
+ *
+ * If judges sat out:  counts = judges per entry, shut sheets included;
+ * shut = how many shut sheets score each entry. Both are known from the list.
  */
-export function decidedPlaces(sums, shut, full = MAX_SCORE, n = 1) {
-  const order = placesOf(sums, sums.length);
-  const open = order.findIndex((e, i) => i + 1 < order.length && sums[e] - sums[order[i + 1]] <= shut * full);
+export function decidedPlaces(sums, shut, full = MAX_SCORE, n = 1, counts) {
+  const best = sums.map((t, i) => t + (Array.isArray(shut) ? shut[i] : shut) * full), order = placesOf(sums, sums.length, counts);
+  /** Does i, with nothing more, still beat j with full marks on every shut sheet? */
+  const beats = (i, j) => sums[i] * (counts?.[j] ?? 1) > best[j] * (counts?.[i] ?? 1);
+  const open = order.findIndex((e, i) => !order.slice(i + 1).every(o => beats(e, o)));
   return order.slice(0, Math.min(n, open < 0 ? order.length : open));
 }
 export const decidedWinner = (sums, shut, full) => decidedPlaces(sums, shut, full)[0] ?? null;
@@ -114,7 +142,7 @@ function listProblem(list) {
   if (entries.length < 2 || entries.length > MAX_ENTRIES || judges.length < 1 || judges.length > MAX_JUDGES
       || new Set(entries).size !== entries.length || !entries.every(e => typeof e === 'string' && e)
       || !Object.values(locks).every(f => typeof f === 'string' && HEX64.test(f))) return 'the locked list is malformed';
-  return rulesProblem(list);
+  return rulesProblem(list) ?? outProblem(list);
 }
 
 /** A second round must name its first, and account for every judge. More than half must be checking. */
@@ -127,10 +155,14 @@ async function secondProblem(list) {
 }
 
 const markOk = v => Number.isInteger(v) && v >= 0 && v <= MAX_SCORE;
-function sheetIsValid(sheet, { entries, criteria, picks }) {
+function sheetIsValid(sheet, list) {
+  const { entries, criteria, picks } = list, out = outOf(list, sheet.judge);
   if (!isObj(sheet.scores) || !sameSet(Object.keys(sheet.scores), entries)) return false;
-  if (picks) return canonical(Object.values(sheet.scores).sort((a, b) => b - a)) === canonical(entries.map((_, i) => picks[i] ?? 0));
-  return Object.values(sheet.scores).every(v => (criteria ? Array.isArray(v) && v.length === criteria.length && Array.from(v).every(markOk) : markOk(v)));
+  // Sat out exactly what they said they would, before anybody scored.
+  if (!entries.every(e => (sheet.scores[e] === SAT_OUT) === out.includes(e))) return false;
+  const marks = entries.filter(e => !out.includes(e)).map(e => sheet.scores[e]);
+  if (picks) return canonical(marks.sort((a, b) => b - a)) === canonical(marks.map((_, i) => picks[i] ?? 0));
+  return marks.every(v => (criteria ? Array.isArray(v) && v.length === criteria.length && Array.from(v).every(markOk) : markOk(v)));
 }
 
 const plural = n => `${n} scoresheet${n === 1 ? '' : 's'}`;
@@ -177,18 +209,19 @@ async function check({ list, opened, announced }, listHashHex) {
   if (missing && !unopened) return fail(`${plural(missing)} locked but never opened`, 'all_scoresheets_opened');
   if (!opened.every(s => sheetIsValid(s, list))) return fail('a scoresheet has a score that is not allowed', 'scores_allowed');
 
-  const mine = totals(opened, list.entries, list.criteria), top = leaders(mine);
+  const mine = totals(opened, list.entries, list.criteria), counts = list.sitOut && judgedBy(list), top = leaders(mine, counts);
   const said = Array.isArray(announced?.totals) ? announced.totals : [];
   const metrics = mine.map((t, i) => ({
     metric_name: `entry ${i + 1} total`, produced_value: String(t),
     expected_value: String(Number.isFinite(said[i]) ? said[i] : 'none'), within_tolerance: said[i] === t,
   }));
-  const { places } = list, order = announced?.order, sure = missing ? decidedPlaces(mine, missing, fullMarks(list), places) : null;
+  const { places } = list, order = announced?.order, sure = missing ? decidedPlaces(mine, counts ? judgedBy(list, unopened) : missing, fullMarks(list), places, counts) : null;
   // Tied entries may be placed either way round. The totals show the tie.
   const orderOk = places === undefined ? order === undefined
     : Array.isArray(order) && order[0] === announced.winner && (missing ? canonical(order) === canonical(sure)
-      : order.length === places && order.every(Number.isInteger) && new Set(order).size === places && canonical(order.map(i => mine[i])) === canonical(placesOf(mine, places).map(i => mine[i])));
+      : order.length === places && order.every(Number.isInteger) && new Set(order).size === places && placesOf(mine, places, counts).every((e, i) => order[i] in mine && better(mine, counts, e, order[i]) === 0));
   const winnerOk = orderOk && (missing ? sure.length > 0 && sure[0] === announced?.winner : top.includes(announced?.winner));
+  if (counts) counts.forEach((n, i) => metrics.push({ metric_name: `entry ${i + 1} judges`, produced_value: String(n), expected_value: String(n), within_tolerance: true }));
   if (missing) metrics.push({ metric_name: 'scoresheets opened', produced_value: String(opened.length), expected_value: String(judges.length), within_tolerance: false });
   if (missing && places > 1) metrics.push({ metric_name: 'places certain', produced_value: String(sure.length), expected_value: String(places), within_tolerance: sure.length === places });
   metrics.push({ metric_name: places > 1 ? 'places match the totals' : 'winner has the top total', produced_value: winnerOk ? 'yes' : 'no',
