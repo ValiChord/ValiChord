@@ -1,6 +1,6 @@
 # Ways of judging, and a result you can share: one-page plan
 
-**Status:** plan, 2026-12-28. Weighted criteria, places and picking favourites (step 1) work on pretend phones. Sitting out (step 2) does too. The rest is not built. Part of the [judging app plan](JUDGING_APP_PLAN.md).
+**Status:** plan, 2026-12-28. Weighted criteria, places and picking favourites (step 1) work on pretend phones. Sitting out (step 2) and signing (step 3) do too. The share page and printout are not built. Part of the [judging app plan](JUDGING_APP_PLAN.md).
 
 ## Why
 
@@ -65,6 +65,7 @@ After checking, each judge's phone signs the result with its own key. The page c
 - **It proves** that these phones approved exactly this result, and nothing was changed since.
 - **It does not prove** who held the phone, or that the contest was real: someone could invent one using phones they own. The page says "signed by 5 judges' phones", never "signed by these 5 people".
 - A club can narrow that gap by publishing its judges' phone keys somewhere people already trust.
+- **The keys of all the judges are inside the signed text**, so nobody can quietly drop a missing judge and call it "4 of 4". It holds no judges' names and no scores.
 - **A missing signature is shown:** "4 of 5 signed". A judge whose phone disagrees does not sign, and the page says so.
 - The short form cannot redo the sums, because it has no scores. It shows what the phones signed. Only the full form can be fully rechecked, and the page must say which one it is.
 
@@ -80,5 +81,5 @@ After checking, each judge's phone signs the result with its own key. The page c
 ## Not known yet
 
 - Whether the tiny village contest wants any of this. The simple version must stay the first screen.
-- Whether every phone's browser can check these signatures by itself. If not, the page carries its own code for it.
+- Which phones' browsers can check these signatures by themselves. Node can, with the same built-in code browsers use, but no phone browser has been tried. An older one must say "cannot check signatures here", never "not signed", or the page carries its own code for it.
 - What the live website demo should offer. It shares the check file, so each step must leave today's contests working exactly as before.

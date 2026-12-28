@@ -14,6 +14,8 @@ use std::collections::HashSet;
 /// `update_coordinators` (seen on Holochain 0.7.2).
 const ZOME: &str = "courier";
 const GRANT_TAG: &str = "courier";
+/// Must match LABEL in `signed-result.mjs`.
+const RESULT_LABEL: &str = "ValiChord judging result v1\n";
 const MAX_NOTE_BYTES: usize = 64 * 1024;
 const MAX_RECIPIENTS: usize = 64;
 
@@ -99,6 +101,22 @@ pub fn tell(note: Note) -> ExternResult<Vec<bool>> {
         .into_iter()
         .map(|a| matches!(a, ZomeCallResponse::Ok(_)))
         .collect())
+}
+
+/// Signs a contest's result with this device's own key. Only this device's app can
+/// call it: `open_courier` opens `receive` and nothing else.
+///
+/// It takes a fingerprint, never free text, and always puts `RESULT_LABEL` in front.
+/// So no app can use it to sign a Holochain action, or anything but a result.
+#[hdk_extern]
+pub fn sign_result(fingerprint: String) -> ExternResult<Signature> {
+    let is_fingerprint = fingerprint.len() == 64
+        && fingerprint.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    if !is_fingerprint {
+        return Err(refuse("Not a fingerprint"));
+    }
+    let me = agent_info()?.agent_initial_pubkey;
+    sign_raw(me, format!("{RESULT_LABEL}{fingerprint}").into_bytes())
 }
 
 /// Called by other members' devices. Checks the size again, because the sender
