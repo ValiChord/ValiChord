@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<!-- The page may run its own files and nothing else, and may not send anything anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Judging result</title>
+<style>
+:root{--accent:#2467ab;--text:#1d2129;--soft:#565d6b;--line:#d9dde4;--good:#1b7a3d;--warn:#8a5a00;--bad:#b3261e}
+*{box-sizing:border-box;margin:0}
+body{background:#eef1f5;color:var(--text);font:17px/1.55 Verdana,system-ui,sans-serif}
+main{max-width:780px;margin:0 auto;padding:1.5rem 1rem 4rem}
+.sheet{background:#fff;border-top:10px solid var(--accent);border-radius:10px;padding:1.8rem;box-shadow:0 1px 4px #0002}
+header{display:flex;gap:1.2rem;align-items:center;margin-bottom:1.2rem}
+header img{max-width:130px;max-height:90px}
+h1{font-size:1.8rem;line-height:1.25;overflow-wrap:anywhere}
+h2{font-size:1.1rem;margin:1.6rem 0 .5rem}
+p{margin:.4rem 0;overflow-wrap:anywhere}
+.soft{color:var(--soft)}.small{font-size:.86rem}
+ol.places{list-style:none;padding:0;display:grid;gap:.6rem}
+ol.places li{display:flex;gap:1rem;align-items:baseline;border:1px solid var(--line);border-left:8px solid var(--accent);border-radius:8px;padding:.6rem 1rem}
+ol.places li.first{font-size:1.45rem;font-weight:700}
+ol.places span{color:var(--soft);font-weight:400;font-size:1rem;min-width:2.6rem}
+ol.places b{font-weight:inherit;overflow-wrap:anywhere;min-width:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{padding:.4rem .5rem;text-align:right;border-bottom:1px solid var(--line)}
+td{white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal;overflow-wrap:break-word;min-width:7.5rem}
+th{font-size:.86rem;vertical-align:bottom}
+.check{border:2px solid var(--line);border-radius:10px;padding:1rem;margin-top:1.8rem;display:flex;gap:1.2rem;align-items:flex-start;break-inside:avoid}
+.check>div:first-child{flex:1;min-width:0}
+.check strong{display:block;font-size:1.15rem}
+.check.good{border-color:var(--good)}.check.good strong{color:var(--good)}
+.check.warn{border-color:var(--warn)}.check.warn strong{color:var(--warn)}
+.check.bad{border-color:var(--bad)}.check.bad strong{color:var(--bad)}
+.paper{display:none}
+.qr{width:260px;max-width:100%;flex:none;text-align:center}.qr svg{width:100%;display:block}
+.tools{margin-top:1.2rem;background:#fff;border-radius:10px;padding:1rem 1.8rem}
+button,input,textarea{font:inherit}
+button{cursor:pointer;color:var(--text);background:#fff;border:1px solid #8a93a3;border-radius:8px;padding:.5rem .9rem;margin:.3rem .4rem .3rem 0}
+button.main{background:#2467ab;border-color:#2467ab;color:#fff;font-weight:600}
+input,textarea{border:1px solid #8a93a3;border-radius:6px;padding:.4rem;max-width:100%}
+textarea{width:100%}
+label{display:block;margin:.7rem 0}
+summary{cursor:pointer;font-weight:600}
+:focus-visible{outline:3px solid #2467ab;outline-offset:2px}
+[hidden]{display:none!important}
+#certificates{display:none}
+.certificate{background:#fff;border:12px double var(--accent);text-align:center;padding:2cm 1.5cm .8cm;min-height:25cm;display:flex;flex-direction:column;align-items:center;gap:.7cm}
+.certificate img{max-width:6cm;max-height:3.5cm}
+.certificate .place{font-size:2.2rem;font-weight:700}
+.certificate .who{font-size:2.8rem;font-weight:700;line-height:1.2;overflow-wrap:anywhere;max-width:100%}
+.certificate .contest{font-size:1.5rem;overflow-wrap:anywhere;max-width:100%}
+.certificate footer{margin-top:auto;display:flex;flex-direction:column;align-items:center}
+.certificate .qr{width:7cm}
+@media (max-width:560px){header{flex-direction:column;align-items:flex-start}.check{flex-direction:column}.sheet{padding:1.2rem}}
+@media print{
+  @page{margin:1.2cm}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{background:#fff;font-size:11pt}
+  main{max-width:none;padding:0}
+  .sheet{box-shadow:none;border-radius:0;padding:.3cm 0 0}
+  .tools{display:none}
+  .paper{display:block}
+  .qr{width:6.5cm}
+  header{margin-bottom:.4rem}
+  th,td{padding:.12rem .4rem;white-space:normal}
+  .scroll{overflow:visible}
+  h2{margin:.9rem 0 .2rem}
+  .check{margin-top:.8rem;padding:.7rem}
+  ol.places{gap:.3rem}ol.places li{padding:.25rem .8rem}
+  tr,li{break-inside:avoid}
+  body.certificates main{display:none}
+  body.certificates #certificates{display:block}
+  .certificate{break-after:page}.certificate:last-child{break-after:auto}
+}
+</style>
+</head>
+<body>
+<main>
+<div class="sheet">
+<div id="result" role="status"><p>Reading the result…</p></div>
+</div>
+<div class="tools" id="tools" hidden>
+<p>
+<button class="main" id="print">Print the result</button>
+<button id="printCertificates">Print certificates</button>
+<button id="copy">Copy the link</button>
+<button id="save">Save as a file</button>
+</p>
+<p id="told" role="status" class="small"></p>
+<p class="soft small">To make a PDF, choose Print, then “Save as PDF”.</p>
+<details>
+<summary>Make it yours</summary>
+<label>Logo <span class="soft small">(on this page, on paper and in the file, but too big for a link)</span><br><input type="file" id="logo" accept="image/png,image/jpeg,image/webp"></label>
+<label>Colour <input type="color" id="colour" value="#2467ab"></label>
+<label>Date <input type="text" id="date" maxlength="40" placeholder="28 December 2026"></label>
+<label>Message <textarea id="message" rows="2" maxlength="300"></textarea></label>
+</details>
+</div>
+<div class="tools">
+<details id="openFile">
+<summary>Open a saved result</summary>
+<label>Choose the file. It stays on this device. <input type="file" id="file" accept="application/json,.json"></label>
+</details>
+</div>
+</main>
+<div id="certificates"></div>
+<script type="module" src="./result-page.mjs"></script>
+</body>
+</html>

@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import * as K from '../../demo/contest-check.mjs';
 import * as N from '../contest-notes.mjs';
 import * as S from '../signed-result.mjs';
+import * as L from '../share-link.mjs';
 
 const [role, index, dir, BIN, HAPPS, COURIER] = process.argv.slice(2);
 const i = Number(index), ADMIN = 4600 + i, APP = 4700 + i, ENGINE = `http://127.0.0.1:${3100 + i}`;
@@ -275,7 +276,11 @@ async function showSigned(cid, g) {
     had = n;
     const file = await S.signedFile(g), { of, signed, bad, missing } = await S.checkSigned(file);
     fs.writeFileSync(`${dir}/signed-${cid}.json`, JSON.stringify(file));
-    say('signed', { cid, n: signed.length, of, bad: bad.map(name), missing: missing.map(name) });
+    // Every score goes in only if the card said so, which each judge saw before scoring.
+    const link = await L.toLink('https://example.org/result.html', await L.shareable(file, g.card.share === 'full' ? { list: g.list, opened: sheetsOf(g) } : undefined));
+    fs.writeFileSync(`${dir}/link-${cid}.txt`, link);
+    const read = await L.readShared(await L.fromLink(link));
+    say('signed', { cid, n: signed.length, of, bad: bad.map(name), missing: missing.map(name), page: read.problem ?? `${read.signatures?.signed} signed${read.scores ? ', scores added up' : ''}` });
     if (signed.length === of) return;
   }
 }
@@ -390,7 +395,7 @@ async function organise(cid, entries, rules) {
   const { criteria } = rules;
   const g = contest(cid);
   g.organiser = myKey;
-  g.card = { cid, entries, ...rules, judges: [...roster].sort((a, b) => (a.name < b.name ? -1 : 1)) };
+  g.card = { cid, title: 'Pretend village show', share: 'full', entries, ...rules, judges: [...roster].sort((a, b) => (a.name < b.name ? -1 : 1)) };
   const keys = g.card.judges.map(j => j.key), problem = N.cardProblem(g.card);
   if (problem) { say('REFUSED', { cid, why: problem }); return; }
   say('starts contest', { cid, trick });

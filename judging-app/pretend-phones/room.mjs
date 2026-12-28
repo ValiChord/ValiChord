@@ -132,7 +132,9 @@ else {
     && s.checks.length === JUDGES - shut && s.checks.every(c => c.totals[0] === open * marks); };
   const lateShown = (s, outcome, agrees) => finished(s, ALL) && s.late.length === ALL && s.late.every(l => l.name === LAST && l.outcome === outcome && l.agrees === agrees);
   // Every phone still there ends up showing the same count, and its saved file passes with no network at all.
-  const signedBy = (s, n, phonesLeft = ALL, bad = []) => s.signed.length === phonesLeft && s.signed.every(e => e.n === n && e.of === JUDGES && String(e.bad) === String(bad))
+  const signedBy = (s, n, phonesLeft = ALL, bad = []) => s.signed.length === phonesLeft && s.signed.every(e => e.n === n && e.of === JUDGES && String(e.bad) === String(bad)
+    // The share page, given this phone's link, must add up every score; and must refuse a result nobody would sign.
+    && (n ? e.page === `${n} signed, scores added up` : !/added up/.test(e.page)))
     && s.signedFiles.length >= phonesLeft && s.signedFiles.filter(f => f.signed?.length === n && f.of === JUDGES).length >= phonesLeft;
   // What each game must end in. Anything else is a failure.
   const expected = {
