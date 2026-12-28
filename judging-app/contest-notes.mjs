@@ -28,6 +28,15 @@ export const newContest = () => ({
 const savedNotes = (g, round, step) => (g.saved[`${round} ${step}`] ??= {});
 export const allSaved = (g, keys, round, step) => keys.every(k => savedNotes(g, round, step)[k]);
 const judgeKeys = g => g.card.judges.map(j => j.key);
+/**
+ * What to answer a judge who asks "are you there?": what this phone has already
+ * said about the permanent record, in case a note was lost. A phone that has
+ * finished says nothing on its own, so a slower one could take it for a dead one.
+ */
+export const sayAgain = (g, me) => [{ t: 'here', cid: g.card.cid }, ...Object.entries(g.saved).filter(([, by]) => by[me])
+  .map(([k]) => { const [round, step] = k.split(' '); return { t: 'saved', cid: g.card.cid, round: Number(round), step }; })];
+/** May this phone ask me? Only somebody in the contest. */
+export const inContest = (g, key) => !!g.card && (key === g.organiser || judgeKeys(g).includes(key));
 const nameOf = (g, key) => (key === g.organiser ? 'the organiser' : g.card.judges.find(j => j.key === key)?.name ?? 'someone');
 /** Why this phone should refuse a contest's list of judges, or null if it is fine. */
 export function cardProblem(card) {

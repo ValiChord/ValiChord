@@ -22,7 +22,7 @@ const C = await lib('@holochain/client/lib/index.js');
 const { decode } = await lib('@msgpack/msgpack/dist.esm/index.mjs')
   .catch(() => lib('@msgpack/msgpack/dist.es5+esm/index.mjs'));
 
-const say = (ev, x = {}) => console.log(JSON.stringify({ at: Date.now(), who: me, ev, ...x }));
+const say = (ev, x = {}) => { if (ev === 'goes quiet') gone.add(x.cid); console.log(JSON.stringify({ at: Date.now(), who: me, ev, ...x })); };
 const nap = ms => new Promise(r => setTimeout(r, ms));
 const keyText = C.encodeHashToBase64, keyBytes = C.decodeHashFromBase64;
 
@@ -87,6 +87,20 @@ async function tell(to, m) {
   if (missed) say('could not reach', { cid: m.cid, n: missed, note: m.t });
 }
 
+/** Sends a note once, with no retry, and never two at a time to one phone. A slow phone must not bury itself in its own notes. */
+const nudging = new Set();
+function nudge(to, m) {
+  for (const k of to) {
+    const id = `${k} ${m.t}`;
+    if (k === myKey || nudging.has(id)) continue;
+    nudging.add(id);
+    call('courier', 'tell', { to: [keyBytes(k)], text: JSON.stringify(m) }).catch(() => {}).finally(() => nudging.delete(id));
+  }
+}
+/** Asks the shared network at most once every `ms`; in between, the answer is "not yet". More judges ask less often each. */
+const now = () => Date.now();
+const paced = (g, f) => { let next = 0; return async () => { if (now() < next) return null; const x = await f(); next = now() + 50 * g.card.judges.length; return x; }; };
+
 // ── Joining ─────────────────────────────────────────────────────────────────
 const roster = [];
 async function join({ seed, organiser }) {
@@ -124,7 +138,9 @@ async function join({ seed, organiser }) {
   }
 }
 
-const contests = new Map(), heardAt = {}, waitingSince = {};
+const contests = new Map(), heardAt = {}, waitingSince = {}, answered = {};
+/** Contests in which this phone plays one that stopped. */
+const gone = new Set();
 /** Is this judge's phone still sending notes, or not silent for long enough yet? */
 const alive = cid => N.stillThere(heardAt[cid] ?? {}, waitingSince[cid] ?? Date.now(), Date.now());
 const contest = cid => contests.get(cid) ?? contests.set(cid, N.newContest()).get(cid);
@@ -139,6 +155,10 @@ function heard(from, m) {
     N.hear(g, from, m);
     if (m.t === 'pass on' && !goesQuiet(g)) passOn(m.cid, g);
     (heardAt[m.cid] ??= {})[from] = Date.now();
+    if (m.t === 'ask' && !muted && !gone.has(m.cid) && N.inContest(g, from) && !(Date.now() - answered[m.cid + from] < 2000)) {
+      answered[m.cid + from] = Date.now();
+      for (const note of N.sayAgain(g, myKey)) nudge([from], note);
+    }
     if (isNew && role !== 'researcher') {
       const stop = watchForSilence(m.cid, g);
       judge(m.cid, g).catch(e => say('FAULT', { cid: m.cid, e: e.message })).finally(stop);
@@ -213,7 +233,7 @@ const outcomeName = o => o?.type ?? (typeof o === 'string' ? o : Object.keys(o ?
 
 /** Names anyone this phone has been waiting for more than a few seconds, and offers the tap to finish. Returns a stop button. */
 function watchForSilence(cid, g) {
-  let last = null, since = Date.now(), shown = false, offered = '', beat = 0;
+  let last = null, since = Date.now(), shown = false, offered = '', beat = 0, asked = 0;
   const timer = setInterval(() => {
     const w = N.waitingFor(g), now = JSON.stringify(w);
     if (now !== last) { last = now; since = waitingSince[cid] = Date.now(); shown = false; }
@@ -221,7 +241,11 @@ function watchForSilence(cid, g) {
     // The others are waiting for me: let them know this phone is alive.
     if (w?.names.includes(me) && !muted && Date.now() - beat > 3000) {
       beat = Date.now();
-      tell([...g.card.judges.map(j => j.key), g.organiser], { t: 'here', cid });
+      nudge([...g.card.judges.map(j => j.key), g.organiser], { t: 'here', cid });
+    }
+    if (w && shown && Date.now() - asked > 4000) {
+      asked = Date.now();
+      nudge(g.card.judges.filter(j => w.names.includes(j.name)).map(j => j.key), { t: 'ask', cid });
     }
     const offer = N.canFinishWithout(g, myKey, alive(cid));
     if (offer && offered !== String(offer.without)) { offered = String(offer.without); say('button', { cid, finishWithout: offer.names }); }
@@ -319,17 +343,17 @@ async function finish(cid, g, { ext, list, keys }, record) {
  */
 async function saveRecord(cid, g, metrics, ms) {
   const rounds = [], left = () => N.finishedWithout(g).length;
-  const anyRecord = async () => {
+  const anyRecord = paced(g, async () => {
     for (const r of rounds) { const record = await recordOf(r.ext); if (record) return { r, record }; }
     return null;
-  };
+  });
   for (;;) {
     const n = left(), keys = N.checkers(g), list = n ? await N.secondList(g) : g.list;
     const hash = await K.fingerprint(list), ext = extOf(hash), external_hash_b64 = keyText(ext);
     rounds.push({ ext, list, keys });
     if (n) say('smaller round', { cid, checkers: list.second.checkers, missing: list.second.missing });
     /** Waits for f. False if the judges have moved on to a smaller round meanwhile. */
-    const reach = async (f, what) => (await need(async () => ((await f()) ? 'yes' : left() !== n && 'moved'), what, ms)) === 'yes';
+    const reach = async (f, what) => { const ask = paced(g, f); return (await need(async () => ((await ask()) ? 'yes' : left() !== n && 'moved'), what, ms)) === 'yes'; };
     // The last seal opens the round, but only if its phone can already see the
     // others. Seals written together can miss each other, and nobody may seal
     // twice. So every judge who has sealed keeps looking: about once a second when
@@ -395,7 +419,7 @@ async function organise(cid, entries, rules) {
   const { criteria } = rules;
   const g = contest(cid);
   g.organiser = myKey;
-  g.card = { cid, title: 'Pretend village show', share: 'full', entries, ...rules, judges: [...roster].sort((a, b) => (a.name < b.name ? -1 : 1)) };
+  g.card = { cid, title: 'Pretend village show', share: 'full', entries, ...rules, judges: [...roster].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) };
   const keys = g.card.judges.map(j => j.key), problem = N.cardProblem(g.card);
   if (problem) { say('REFUSED', { cid, why: problem }); return; }
   say('starts contest', { cid, trick });
@@ -485,7 +509,7 @@ async function judge(cid, g) {
   const same = keys.every(k => g.locks[k].card === card);
   if (!same || !N.listIsAsAgreed(g)) { say('REFUSED', { cid, why: 'the organiser changed the list' }); return; }
   const hash = await K.fingerprint(g.list), ext = extOf(hash);
-  await need(() => quiet('attestation_coordinator', 'get_validation_request_for_data_hash', ext), 'the list on the shared record');
+  await need(paced(g, () => quiet('attestation_coordinator', 'get_validation_request_for_data_hash', ext)), 'the list on the shared record');
   if (trick === 'peek and vanish' && goesQuiet(g)) await need(() => keys.every(k => k === myKey || g.sheets[k]), 'the others to open');
   if (dies && trick === 'dies locked') { say('phone dies', { cid }); switchOff(); return; }
   const handIn = N.piecesToHandIn(g, myKey);
