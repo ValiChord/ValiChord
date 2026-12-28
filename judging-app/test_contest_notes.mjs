@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fingerprint, checkContest } from '../demo/contest-check.mjs';
 import { newContest, hear, sealAnswer, allAnswersSealed, quickResult, waitingFor, differsFromRecord,
-  finishedWithout, canFinishWithout, finishNote, stillToTap, stillThere, QUIET_MS, STALL_MS, secondList, checkers } from './contest-notes.mjs';
+  finishedWithout, canFinishWithout, finishNote, stillToTap, stillThere, QUIET_MS, STALL_MS, secondList, checkers, announceWithout, passOnNotes, rebuildSheets } from './contest-notes.mjs';
 
 const card = { cid: 'c', entries: ['x', 'y'], judges: ['a', 'b', 'c'].map(k => ({ key: k, name: `Judge ${k}` })) };
 const said = { totals: [3, 2], winner: 0 };
@@ -313,4 +313,31 @@ test('a check that only reached some phones is counted by none, and shown as lat
   hear(g, 'a', finishNote(g, 'a')); tap('b');
   const r = await quickResult(g, 'c');
   assert.equal(r.by, 2); assert.deepEqual(r.late, [{ name: 'Judge c', outcome: 'Reproduced', agrees: true }]);
+});
+
+test('a sheet one phone heard reaches the others, and a forged one is refused', async () => {
+  const sheet = { judge: 'Judge c', scores: { x: 1, y: 1 }, secret: 's' }, f = await fingerprint(sheet);
+  const [a, b] = [0, 1].map(() => { const g = newContest(); hear(g, 'org', { t: 'roster', card }); hear(g, 'c', { t: 'lock', f }); return g; });
+  hear(a, 'c', { t: 'sheet', sheet });
+  hear(b, 'a', { t: 'pass on', key: 'c', sheet: { ...sheet, scores: { x: 9, y: 1 } } });
+  await rebuildSheets(b);
+  assert.equal(b.sheets.c, undefined);
+  for (const n of passOnNotes(a)) hear(b, 'org', n); // a true copy from somebody else still counts
+  await rebuildSheets(b);
+  assert.deepEqual(b.sheets.c, sheet);
+  hear(b, 'a', { t: 'pass on', key: '__proto__', sheet }); hear(b, 'a', { t: 'pass on' });
+  assert.equal({}.a, undefined); // the odd key must not reach every object on the phone
+  await rebuildSheets(b);
+});
+
+test('a winner is announced with a sheet shut only when it cannot change', () => {
+  const g = newContest();
+  hear(g, 'org', { t: 'roster', card });
+  const sheet = (x, y) => ({ scores: { x, y } });
+  hear(g, 'a', { t: 'sheet', sheet: sheet(10, 2) }); hear(g, 'b', { t: 'sheet', sheet: sheet(5, 3) });
+  assert.equal(announceWithout(g), null); // 15 to 5: Judge c could make it a tie
+  g.sheets.b = sheet(6, 3);
+  assert.deepEqual(announceWithout(g), { totals: [16, 5], winner: 0, unopened: ['Judge c'] });
+  hear(g, 'c', { t: 'sheet', sheet: sheet(1, 1) });
+  assert.equal(announceWithout(g), null); // nothing is shut
 });

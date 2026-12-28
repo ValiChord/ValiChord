@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonical, checkContest, fingerprint, leaders, newSecret, totals } from './contest-check.mjs';
+import { canonical, checkContest, decidedWinner, fingerprint, leaders, newSecret, totals } from './contest-check.mjs';
 
 const entries = ['Lemon', 'Carrot', 'Plum'];
 async function contest() {
@@ -81,4 +81,52 @@ test('hostile input is a failed contest, never a crash', async () => {
   let deep = {}; for (let i = 0; i < 50000; i++) deep = { a: deep };
   const bad = [null, undefined, 7, [], { list: 3 }, { ...c, opened: [null] }, { ...c, opened: 'x' }, { ...c, list: { ...c.list, deep } }];
   for (const x of bad) assert.equal((await checkContest(x, hash)).outcome, 'FailedToReproduce');
+});
+
+/** Three judges, one sheet shut. Lemon leads the open ones by `lead`. */
+async function oneShut(lead) {
+  const { c } = await contest();
+  c.opened = [[10, 0, 0], [lead - 5, 5, 0], [3, 3, 3]].map((row, i) => ({ judge: `Ada ${i}`, scores: Object.fromEntries(entries.map((e, j) => [e, row[j]])), secret: newSecret() }));
+  for (const s of c.opened) c.list.locks[s.judge] = await fingerprint(s);
+  c.opened.pop();
+  c.announced = { totals: totals(c.opened, entries), winner: 0, unopened: ['Ada 2'] };
+  return { c, hash: await fingerprint(c.list) };
+}
+
+test('a shut sheet that cannot change the winner: partial, never a full match', async () => {
+  const { c, hash } = await oneShut(11);
+  assert.deepEqual(c.announced.totals, [16, 5, 0]);
+  const r = await checkContest(c, hash);
+  assert.equal(r.outcome, 'PartiallyReproduced');
+  assert.match(r.reasoning, /1 scoresheet never opened/);
+  assert.doesNotMatch(JSON.stringify(r), /Ada|Lemon/);
+});
+
+test('a lead the shut sheet could equal is not decided', async () => {
+  const { c, hash } = await oneShut(10);
+  assert.match((await checkContest(c, hash)).reasoning, /could change the winner/);
+});
+
+test('caught: lies about which sheets stayed shut', async () => {
+  for (const lie of [undefined, [], ['Ada 1'], ['Ada 1', 'Ada 2'], ['Stranger'], 'Ada 2', ['Ada 2', 'Ada 2']]) {
+    const { c, hash } = await oneShut(12);
+    if (lie === undefined) delete c.announced.unopened; else c.announced.unopened = lie;
+    assert.equal((await checkContest(c, hash)).outcome, 'FailedToReproduce', JSON.stringify(lie));
+  }
+  const { c, hash } = await contest();
+  c.announced.unopened = ['Ada 2']; // but it was opened
+  assert.match((await checkContest(c, hash)).reasoning, /wrong about which/);
+});
+
+test('a decided winner survives every score the shut sheets could hold', () => {
+  let named = 0;
+  for (let a = 0; a <= 40; a++) for (let b = 0; b <= 40; b++) for (const shut of [1, 2]) {
+    const w = decidedWinner([a, b], shut), worst = [], span = shut * 10;
+    for (const x of [0, span]) for (const y of [0, span]) worst.push(leaders([a + x, b + y]));
+    const certain = worst.every(l => l.length === 1 && l[0] === worst[0][0]) ? worst[0][0] : null;
+    assert.equal(w, certain, `${a} ${b} ${shut}`);
+    if (w !== null) named++;
+  }
+  assert.ok(named > 0);
+  assert.equal(decidedWinner([50, 50, 0], 1), null);
 });

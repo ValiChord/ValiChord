@@ -133,6 +133,7 @@ function heard(from, m) {
   } else if (typeof m?.cid === 'string') {
     const g = contest(m.cid), isNew = m.t === 'roster' && !g.card;
     N.hear(g, from, m);
+    if (m.t === 'pass on' && !goesQuiet(g)) passOn(m.cid, g);
     (heardAt[m.cid] ??= {})[from] = Date.now();
     if (isNew && role !== 'researcher') {
       const stop = watchForSilence(m.cid, g);
@@ -148,13 +149,26 @@ let trick = 'honest', dies = false, muted = false;
 const patience = ms => (/finish|late|tap/.test(trick) ? Math.min(ms, 40000) : /quiet|vanish|wrong piece|dies/.test(trick) ? Math.min(ms, 9000) : ms);
 /** Is this phone the one that goes quiet in this game? The last judge, or the last two. */
 const goesQuiet = g => /quiet|vanish|wrong piece/.test(trick)
-  && g.card.judges.slice(trick === 'two go quiet' ? -2 : -1).some(j => j.key === myKey);
+  && g.card.judges.slice(/^two go quiet/.test(trick) ? -2 : -1).some(j => j.key === myKey);
+/** Shares every sheet this phone holds, once. Done when this phone gives up on a sheet, or hears that another has. */
+const shared = new Set();
+function passOn(cid, g) {
+  if (shared.has(cid) || !g.card) return;
+  shared.add(cid);
+  for (const m of N.passOnNotes(g)) tell([...g.card.judges.map(j => j.key), g.organiser], m);
+}
 /** Waits for every sheet, opening the locked copy of any that is missing. Returns who is to blame if one stays shut. */
 async function allSheets(cid, g, ms) {
   let blamed = [];
-  const all = await until(async () => { blamed = await N.rebuildSheets(g); return g.card.judges.every(j => g.sheets[j.key]); }, ms);
-  if (!all) say('NO RESULT', { cid, blamed, shut: g.card.judges.filter(j => !g.sheets[j.key]).map(j => j.name) });
-  return !!all;
+  const every = async () => { blamed = await N.rebuildSheets(g); return g.card.judges.every(j => g.sheets[j.key]); };
+  await until(async () => await every() || g.said?.unopened, ms);
+  if (await every()) return true;
+  // Before giving up on a sheet, ask everybody for any copy they hold.
+  passOn(cid, g);
+  if (await until(every, 4000)) return true;
+  if (N.announceWithout(g)) { say('already decided', { cid, blamed, shut: g.card.judges.filter(j => !g.sheets[j.key]).map(j => j.name) }); return true; }
+  say('NO RESULT', { cid, blamed, shut: g.card.judges.filter(j => !g.sheets[j.key]).map(j => j.name) });
+  return false;
 }
 const extOf = hex => C.hashFrom32AndType(Buffer.from(hex, 'hex'), C.HoloHashType.External);
 const sheetsOf = g => g.card.judges.map(j => g.sheets[j.key]).filter(Boolean);
@@ -337,8 +351,9 @@ async function organise(cid, entries) {
     say('STOPPED', { cid, opened: Object.keys(g.sheets).length });
     return;
   }
+  if (trick === 'hides a sheet') delete g.sheets[keys.at(-1)];
   const totals = K.totals(sheetsOf(g), entries);
-  const truth = { totals, winner: K.leaders(totals)[0] }, lie = { totals, winner: totals.indexOf(Math.min(...totals)) };
+  const truth = N.announceWithout(g) ?? { totals, winner: K.leaders(totals)[0] }, lie = { totals, winner: totals.indexOf(Math.min(...totals)) };
   g.said = trick === 'wrong winner' ? lie : truth;
   const metrics = totals.map((t, j) => ({ metric_name: `entry ${j + 1} total`, produced_value: String(t), expected_value: String(t), within_tolerance: true }));
   await engine('/lock-result', { data_hash_hex: hash, metrics });
@@ -357,7 +372,8 @@ async function judge(cid, g) {
   const problem = N.cardProblem(g.card);
   if (problem) { say('REFUSED', { cid, why: problem }); return; }
   const card = await K.fingerprint(g.card);
-  const sheet = { judge: me, scores: Object.fromEntries(g.card.entries.map((e, j) => [e, (i * 3 + j * 2 + cid.length) % 6 + 4])), secret: K.newSecret() };
+  const clear = /decided|hides/.test(trick); // everybody loves the first entry
+  const sheet = { judge: me, scores: Object.fromEntries(g.card.entries.map((e, j) => [e, clear ? (j ? 1 : 10) : (i * 3 + j * 2 + cid.length) % 6 + 4])), secret: K.newSecret() };
   const { note, pieces } = await N.lockSheet(g, myKey, sheet);
   N.hear(g, myKey, note);
   for (const [k, piece] of Object.entries(pieces)) tell([k], { ...note, piece });
@@ -382,7 +398,7 @@ async function judge(cid, g) {
   if (dies && trick === 'dies locked') { say('phone dies', { cid }); switchOff(); return; }
   if (goesQuiet(g)) { say('goes quiet', { cid }); return; }
   const handIn = N.piecesToHandIn(g, myKey);
-  if (trick === 'wrong piece' && myKey === keys[0]) handIn[keys.at(-1)] = 'ab'.repeat(32);
+  if (/^wrong piece/.test(trick) && myKey === keys[0]) handIn[keys.at(-1)] = 'ab'.repeat(32);
   const open = { t: 'sheet', cid, sheet, pieces: handIn };
   N.hear(g, myKey, open);
   const delivered = tell(others, open);

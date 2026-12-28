@@ -1,0 +1,73 @@
+# Ways of judging, and a result you can share: one-page plan
+
+**Status:** plan, 2026-12-28. Nothing here is built. Part of the [judging app plan](JUDGING_APP_PLAN.md).
+
+## Why
+
+Other judging apps offer more ways to judge than we do. Award Force and Zealous have weighted criteria and let a judge sit out an entry. We have one score out of 10. We should match what people expect, and keep what makes us different: scores locked before anyone looks, and every judge's phone checking the result.
+
+**One rule above all: a person with a pencil must be able to check the winner.** That is why we leave out automatic adjusting for harsh or generous judges.
+
+## 1. Weighted criteria
+
+The organiser sets up to six criteria, each with a weight: taste 50, looks 30, originality 20. The weights add up to 100.
+
+- Judges score each criterion 0 to 10. An entry's points are weight × score, added up. Whole numbers only, so nothing is rounded.
+- **The criteria and weights are locked with the list of judges**, before scoring. Nobody can change the rules after seeing the scores.
+- One criterion at 100 is exactly what we have today, so simple contests stay simple.
+
+## 2. Sitting out an entry
+
+A judge taps "I know this person" instead of scoring. It is sealed with their other scores.
+
+- Entries are then compared by **average**, not total, or an entry would lose points for having an honest judge.
+- **More than half the judges must score every entry.** If not, the app says so before anything opens.
+- The result shows how many judges scored each entry.
+
+**The catch:** when a harsh judge sits out, that entry's average goes up. In made-up contests with five judges, one judge sitting out one of five entries changed first place about 1 time in 16, and 1 in 10 when some judges were much harsher than others. With three judges it was up to 1 in 6. The app should say this when a judge sits out of a small panel.
+
+## 3. "Already decided", with both of these
+
+The rule stays the same: name a winner only if nothing on the shut sheets could change it. The sums change, because a shut sheet may also have sat out. The app tries the worst case for each rival, and if unsure, names no winner.
+
+## 4. Print and share
+
+Every phone already holds the full result, so this needs no server of ours to store it.
+
+- **Print or PDF**, made on the phone: results sheet and winners' certificates.
+- **A link and QR code that contain the result.** A free web page reads it and redoes the sums on the reader's own device. The part after the `#` in a link is not sent to whoever hosts the page.
+- **Customise:** logo, colours, contest name, date, message. **Not** the check panel: "5 of 5 judges' phones agree", and any missing sheets or signatures, look the same on every page.
+
+| What the link holds | 3 judges | 5 judges | 10 judges |
+|---|---|---|---|
+| **Short:** totals, winner, signatures | about 760 characters | about 1,000 | about 1,650 |
+| **Full:** also names and every score | about 950 | about 1,350 | about 2,350 |
+
+*Estimates for 12 entries, before any logo.* A QR code can hold these, but the biggest would be very dense on paper. So: the QR code carries the short form, and the full form is a link or a file. A logo is too big for either, so it goes on the printout and in the file only.
+
+**Private by default.** The short form has no judges' names. The organiser must turn on the full form, and every judge sees that choice before scoring.
+
+## 5. Judges sign the result
+
+After checking, each judge's phone signs the result with its own key. The page checks the signatures.
+
+- **It proves** that these phones approved exactly this result, and nothing was changed since.
+- **It does not prove** who held the phone, or that the contest was real: someone could invent one using phones they own. The page says "signed by 5 judges' phones", never "signed by these 5 people".
+- A club can narrow that gap by publishing its judges' phone keys somewhere people already trust.
+- **A missing signature is shown:** "4 of 5 signed". A judge whose phone disagrees does not sign, and the page says so.
+- The short form cannot redo the sums, because it has no scores. It shows what the phones signed. Only the full form can be fully rechecked, and the page must say which one it is.
+
+## Build order: stop at any step that fails
+
+1. **Weighted criteria**, in the check file and on pretend phones, with the cheat of changing a weight afterwards.
+2. **Sitting out**, with the averages and the new "already decided" sums tested against every possible shut sheet.
+3. **Signing**, in the small module that passes notes between phones. ValiChord's own rules do not change.
+4. **The share page and printout.** Try the ten-judge QR code from real paper before promising it.
+
+**Later, if wanted:** ranking instead of scoring, dropping the highest and lowest score, a tie-break rule chosen beforehand, comments, a pass/fail first round.
+
+## Not known yet
+
+- Whether the tiny village contest wants any of this. The simple version must stay the first screen.
+- Whether every phone's browser can check these signatures by itself. If not, the page carries its own code for it.
+- What the live website demo should offer. It shares the check file, so each step must leave today's contests working exactly as before.

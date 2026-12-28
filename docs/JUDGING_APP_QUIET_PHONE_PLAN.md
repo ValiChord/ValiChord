@@ -56,7 +56,7 @@ Instead, the remaining phones start a **second, smaller round** for the same con
 
 ## What this does not solve
 
-- **Two quiet phones before opening.** Each lacks the other's piece, so neither sheet opens. The app shows the scores it has and names no winner. Needing fewer pieces would fix this, but would let a smaller group peek.
+- **Two quiet phones before opening.** Each lacks the other's piece, so neither sheet opens. If the leader is so far ahead that no score on the shut sheets could change it, the app names the winner and says how many sheets stayed shut; the record is marked partial, never a full match (built 2026-12-28, pretend phones, 3, 5 and 7 judges). Otherwise it names no winner. Needing fewer pieces would fix this, but would let a smaller group peek.
 - **The organiser's phone dies.** If all the scores are open, every judge still has them and can see the totals. Before that, the contest starts again. A stand-in organiser is a later job.
 - **Too few judges left.** If half or more go quiet after the scores open, there is no tap to finish. Everyone still has the scores and totals, but the check stays unfinished.
 - **A phone that comes back much later.** Notes are retried for about 30 seconds. After that a returning phone has missed some, and nothing sends them again yet.

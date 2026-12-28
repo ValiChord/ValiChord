@@ -11,7 +11,7 @@
  *
  * No network code here, so every rule can be tested on its own.
  */
-import { fingerprint, newSecret } from '../demo/contest-check.mjs';
+import { decidedWinner, fingerprint, newSecret, totals } from '../demo/contest-check.mjs';
 import { isPiece, lockCopy, openCopy } from './key-pieces.mjs';
 
 /** Fewest and most judges the app allows. Ten is a choice, not a technical wall: see README. */
@@ -19,7 +19,7 @@ export const MIN_JUDGES = 3, MAX_JUDGES = 10;
 
 export const newContest = () => ({
   card: null, organiser: null, list: null, said: null,
-  locks: {}, myPieces: {}, holding: {}, sheets: {}, handedIn: {}, rebuilt: {}, answerLocks: {}, answers: {},
+  locks: {}, myPieces: {}, holding: {}, sheets: {}, handedIn: {}, rebuilt: {}, passedOn: {}, answerLocks: {}, answers: {},
   taps: {}, without: [], uncounted: [], saved: {},
 });
 
@@ -53,6 +53,7 @@ export function hear(g, from, m) {
       break;
     case 'holding': g.holding[from] ??= m.seen; break;
     case 'sheet': g.sheets[from] ??= m.sheet; g.handedIn[from] ??= m.pieces; break;
+    case 'pass on': if (Object.hasOwn(g.locks, m.key) && m.sheet) ((g.passedOn[m.key] ??= {})[from] ??= m.sheet); break;
     case 'pieces': g.handedIn[from] ??= m.pieces; break;
     case 'answer-lock': g.answerLocks[from] ??= { f: m.f, said: m.said }; break;
     case 'answer': g.answers[from] ??= m.answer; break;
@@ -84,7 +85,7 @@ export function waitingFor(g) {
     [missing(g.locks), 'to lock their scores'],
     [[...judgeKeys(g), g.organiser].filter(k => !g.holding[k]).map(k => nameOf(g, k)), 'to confirm the locks'],
     [g.list ? [] : ['the organiser'], 'to publish the locked list'],
-    [missing(g.sheets), 'to open their scores'],
+    [missing(g.sheets).filter(n => !g.said?.unopened?.includes?.(n)), 'to open their scores'],
     [g.said ? [] : ['the organiser'], 'to announce the result'],
     [missing(g.answerLocks, without), 'to check the result'],
     [missing(g.answers, without), 'to open their check'],
@@ -142,6 +143,10 @@ export async function rebuildSheets(g) {
   for (const k of judgeKeys(g)) {
     const lock = g.locks[k];
     if (!lock || g.rebuilt[k] || (g.sheets[k] && await fingerprint(g.sheets[k]) === lock.f)) continue;
+    for (const sheet of Object.values(g.passedOn[k] ?? {})) {
+      if (await fingerprint(sheet) === lock.f) { g.sheets[k] = sheet; break; }
+    }
+    if (g.sheets[k] && await fingerprint(g.sheets[k]) === lock.f) continue;
     const holders = holdersOf(g, k);
     if (!holders.every(h => g.handedIn[h])) continue;
     const pieces = holders.map(h => g.handedIn[h][k]), wrong = [];
@@ -151,6 +156,20 @@ export async function rebuildSheets(g) {
     if (sheet && await fingerprint(sheet) === lock.f) { g.rebuilt[k] = { arrived: !!g.sheets[k] }; g.sheets[k] = sheet; } else blamed.add(nameOf(g, k));
   }
   return [...blamed];
+}
+
+/** Notes passing on every sheet this phone holds, so that one heard by a single phone reaches them all. */
+export const passOnNotes = g => judgeKeys(g).filter(k => g.sheets[k]).map(k => ({ t: 'pass on', cid: g.card.cid, key: k, sheet: g.sheets[k] }));
+
+/**
+ * What the organiser may announce while some sheets stay shut, or null when
+ * those sheets could still change the winner.
+ */
+export function announceWithout(g) {
+  const shut = g.card.judges.filter(j => !g.sheets[j.key]).map(j => j.name).sort();
+  if (!shut.length || shut.length === g.card.judges.length) return null;
+  const sums = totals(judgeKeys(g).map(k => g.sheets[k]).filter(Boolean), g.card.entries), winner = decidedWinner(sums, shut.length);
+  return winner === null ? null : { totals: sums, winner, unopened: shut };
 }
 
 /** The judges checking: everyone except those this contest was finished without. */
