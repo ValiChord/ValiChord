@@ -1,6 +1,6 @@
 # Ways of judging, and a result you can share: one-page plan
 
-**Status:** plan, 2026-12-28. Weighted criteria, places and picking favourites (step 1) work on pretend phones. Sitting out (step 2) and signing (step 3) do too. The share page and printout (step 4) work in a PC browser. They are not online, and no real phone or paper has been tried. Part of the [judging app plan](JUDGING_APP_PLAN.md).
+**Status:** plan, 2026-12-28. Weighted criteria, places and picking favourites (step 1) work on pretend phones. Sitting out (step 2) and signing (step 3) do too. The share page and printout (step 4) work in a PC browser, and the page is on the demo site at `/r/`. No real phone or paper has been tried. Part of the [judging app plan](JUDGING_APP_PLAN.md).
 
 ## Why
 

@@ -9,7 +9,7 @@ Plan: [docs/JUDGING_APP_PLAN.md](../docs/JUDGING_APP_PLAN.md). There is no app y
 | `key-pieces.mjs` | The locked copy of each scoresheet, and the cutting of its key into pieces. A judge's locked scores still count if their phone goes quiet. |
 | `signed-result.mjs` | What each judge's phone signs once its own check agrees, and how anyone can test the signatures later with no network. |
 | `share-link.mjs`, `result-words.mjs`, `qr.mjs` | A result inside a link: how it is packed, what a reader may believe of it, what the page may say, and a QR code maker. |
-| `result.html`, `result-page.mjs` | The page that opens a link or saved file, checks it on the reader's device, and prints it with certificates. Not online anywhere yet. |
+| `result.html`, `result-page.mjs` | The page that opens a link or saved file, checks it on the reader's device, and prints it with certificates. Online at https://valichord-demo.onrender.com/r/, and any other website can host a copy. |
 | `pretend-phones/` | An organiser and three judges (or more), each with its own Holochain, playing whole contests. Also plays the cheats. |
 
 ## Two results, and which one counts

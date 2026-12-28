@@ -248,6 +248,14 @@ Run that from any machine. The response is raw HarmonyRecord JSON from the Oracl
 
 The **Fetch raw record from Oracle** button does the same thing live in the browser via `GET /demo/record/<hash>`, which proxies to the Oracle node and returns the JSON unmodified.
 
+## Judging result page (`/r/`, always on)
+
+Opens a judging result from its link, QR code or saved file, checks it on the reader's own device, and prints it. The files come from `judging-app/`.
+
+- The result sits after the `#` in the link, which browsers do not send, so this site never receives it.
+- It is only a copy of the page. Any website can host one, so the judging app does not depend on this site.
+- The free site sleeps when unused, so the first visit can take up to a minute.
+
 ## Judging page (`/demo/judging`, off by default)
 
 A practice contest: the visitor plays five judges, then an organiser who may cheat, and three validator nodes redo the sums. Plan and limits: `docs/JUDGING_PAGE_PLAN.md`.
