@@ -1,7 +1,7 @@
 /**
  * One pretend phone. It talks only to its own Holochain.
  * stdin is its camera and buttons, stdout is its screen (one JSON line each).
- * Started by room.mjs.
+ * Started by phones.mjs. With SCREENS=1 a person fills in the scoresheet; otherwise this phone makes one up.
  */
 import fs from 'node:fs';
 import readline from 'node:readline';
@@ -11,10 +11,13 @@ import * as K from '../../demo/contest-check.mjs';
 import * as N from '../contest-notes.mjs';
 import * as S from '../signed-result.mjs';
 import * as L from '../share-link.mjs';
+import { fillSheet } from '../app/contest-form.mjs';
 
 const [role, index, dir, BIN, HAPPS, COURIER] = process.argv.slice(2);
 const i = Number(index), ADMIN = 4600 + i, APP = 4700 + i, ENGINE = `http://127.0.0.1:${3100 + i}`;
 const me = role === 'researcher' ? 'Organiser' : `Judge ${i}`;
+/** People take their time over scoring. The other waits are for phones only. */
+const SCREENS = process.env.SCREENS === '1', SCORING_MS = SCREENS ? 12 * 3600000 : 60000;
 const DISCIPLINE = { type: 'Other', content: 'Judging contest' };
 
 const lib = p => import(pathToFileURL(`${dir}/node_modules/${p}`));
@@ -144,6 +147,10 @@ const gone = new Set();
 /** Is this judge's phone still sending notes, or not silent for long enough yet? */
 const alive = cid => N.stillThere(heardAt[cid] ?? {}, waitingSince[cid] ?? Date.now(), Date.now());
 const contest = cid => contests.get(cid) ?? contests.set(cid, N.newContest()).get(cid);
+/** For the screens: who has handed in their scores. */
+function sayLocks(cid, g) {
+  if (SCREENS && g.card) say('locks', { cid, names: g.card.judges.filter(j => g.locks[j.key]).map(j => j.name), of: g.card.judges.length });
+}
 function heard(from, m) {
   if (m?.t === 'hello') {
     if (role === 'researcher' && !roster.some(j => j.key === from)) {
@@ -153,6 +160,7 @@ function heard(from, m) {
   } else if (typeof m?.cid === 'string') {
     const g = contest(m.cid), isNew = m.t === 'roster' && !g.card;
     N.hear(g, from, m);
+    if (m.t === 'lock' || isNew) sayLocks(m.cid, g);
     if (m.t === 'pass on' && !goesQuiet(g)) passOn(m.cid, g);
     (heardAt[m.cid] ??= {})[from] = Date.now();
     if (m.t === 'ask' && !muted && !gone.has(m.cid) && N.inContest(g, from) && !(Date.now() - answered[m.cid + from] < 2000)) {
@@ -209,6 +217,7 @@ async function finishOrWait(cid, g, keys) {
   await need(async () => finishNow.has(cid) || await every(), 'the choice to finish or wait', CHOICE_MS);
   if (await every()) { say('every sheet arrived', { cid }); return; }
   const note = { t: 'closing', cid };
+  say('finishing', { cid });
   N.hear(g, myKey, note);
   tell(keys, note);
   // Any sheet that reached somebody just now is passed on before anything is announced.
@@ -415,18 +424,19 @@ function tooFewLeft(cid, g) {
   return few.length > 0;
 }
 
-async function organise(cid, entries, rules) {
+async function organise(cid, entries, rules, { title, share } = { title: 'Pretend village show', share: 'full' }) {
   const { criteria } = rules;
   const g = contest(cid);
   g.organiser = myKey;
-  g.card = { cid, title: 'Pretend village show', share: 'full', entries, ...rules, judges: [...roster].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) };
+  g.card = { cid, title, ...(share && { share }), entries, ...rules, judges: [...roster].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) };
   const keys = g.card.judges.map(j => j.key), problem = N.cardProblem(g.card);
   if (problem) { say('REFUSED', { cid, why: problem }); return; }
-  say('starts contest', { cid, trick });
+  say('starts contest', { cid, trick, ...(SCREENS && { card: g.card }) });
+  sayLocks(cid, g);
   const stop = watchForSilence(cid, g);
-  setTimeout(stop, 120000);
+  setTimeout(stop, SCORING_MS + 60000);
   tell(keys, { t: 'roster', cid, card: g.card });
-  const held = await need(() => N.holdingNote(g, myKey), 'locks');
+  const held = await need(() => N.holdingNote(g, myKey), 'locks', SCORING_MS);
   if (tooFewLeft(cid, g)) { stop(); return; }
   if (held.bad) { say('REFUSED', { cid, why: `bad key piece from ${held.bad.join(', ')}` }); return; }
   N.hear(g, myKey, held.note);
@@ -467,7 +477,7 @@ async function organise(cid, entries, rules) {
   if (trick === 'olympic, forgets the tie-break') g.said = { ...truth, winner: 1, order: [1, 0, 2] };
   const metrics = totals.map((t, j) => ({ metric_name: `entry ${j + 1} total`, produced_value: String(t), expected_value: String(t), within_tolerance: true }));
   await engine('/lock-result', { data_hash_hex: hash, metrics });
-  say('announces', { cid });
+  say('announces', { cid, ...(SCREENS && { said: g.said }) });
   const last = trick === 'two stories' ? keys.at(-1) : null;
   tell(keys.filter(k => k !== last), { t: 'announce', cid, said: g.said });
   if (last) tell([last], { t: 'announce', cid, said: lie });
@@ -475,6 +485,18 @@ async function organise(cid, entries, rules) {
   showSigned(cid, g);
   await saveRecord(cid, g, metrics, trick === 'two stories' ? 10000 : patience(120000));
   stop();
+}
+
+const filledIn = new Map();
+/** A person has pressed "Lock them". The phone reads the answers itself, so a faulty screen cannot lock a sheet that breaks the rules. */
+function handIn(cid, answers) {
+  const card = contests.get(cid)?.card;
+  if (!card || filledIn.has(cid)) return;
+  const { problems, ...sheet } = fillSheet(card, answers);
+  if (problems.length) { say('sheet refused', { cid, why: problems[0].text }); return; }
+  filledIn.set(cid, sheet);
+  say('sheet taken', { cid });
+  wake();
 }
 
 async function judge(cid, g) {
@@ -495,10 +517,16 @@ async function judge(cid, g) {
     sheet.scores = Object.fromEntries(g.card.entries.map((e, j) => [e, row[j][i - 1]]));
     sheet.notes = { [g.card.entries[0]]: `A comment from ${me}` };
   }
+  if (SCREENS) {
+    say('card', { cid, card: g.card });
+    const { scores, notes } = await need(() => filledIn.get(cid), 'the scoresheet', SCORING_MS);
+    Object.assign(sheet, { scores, ...(notes && { notes }) });
+  }
   const { note, pieces } = await N.lockSheet(g, myKey, sheet);
   N.hear(g, myKey, note);
+  sayLocks(cid, g);
   for (const [k, piece] of Object.entries(pieces)) tell([k], { ...note, piece });
-  await need(() => keys.every(k => g.locks[k]), 'everyone to lock');
+  await need(() => keys.every(k => g.locks[k]), 'everyone to lock', SCORING_MS);
   if (tooFewLeft(cid, g)) return;
   // Scores are locked only once everybody holds their piece of everybody's key.
   const held = await need(() => N.holdingNote(g, myKey), 'everyone to lock');
@@ -583,6 +611,8 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (c.scan) join(c.scan).catch(fault);
   if (c.finishNow) { finishNow.add(c.cid); wake(); }
   if (c.start) organise(c.cid, c.start, c.rules ?? {}).catch(fault);
+  if (c.card) organise(c.cid, c.card.entries, N.rulesOf(c.card), c.card).catch(fault);
+  if (c.answers) try { handIn(c.cid, c.answers); } catch (e) { fault(e); }
   if (c.tap) tapFinish(c.cid);
   if (c.off) switchOff();
 });

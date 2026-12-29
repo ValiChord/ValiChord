@@ -1,10 +1,14 @@
 /**
- * app.mjs: the app's screens. So far: setting up a contest, what the judges
- * agree to, and one judge's scoresheet. Practice only: nothing leaves the page.
+ * app.mjs: the app's screens: setting up a contest, what the judges agree to,
+ * one judge's scoresheet, and how the contest is going.
+ * Opened with ?phone=0 (organiser), 1, 2… it is joined to that pretend phone, see
+ * pretend-phones/screens.mjs. Otherwise it is practice, and nothing leaves the page.
  * What is allowed, and how it is worded, is in contest-form.mjs.
  */
 import { MAX_CRITERIA, MAX_NOTE, SAT_OUT, topMark, usualPicks } from '../../demo/contest-check.mjs';
-import { placeName, pointsText } from '../result-words.mjs';
+import { placeName, pointsText, tieNote } from '../result-words.mjs';
+import { fromLink, readShared } from '../share-link.mjs';
+import { holds, newView, notYet, status, step, winners } from './contest-view.mjs';
 import { MAX_ENTRIES, blocked, buildContest, evenWeights, explain, fillSheet, newForm } from './contest-form.mjs';
 
 const $ = id => document.getElementById(id), root = $('screen');
@@ -20,13 +24,14 @@ const soft = text => el('p', { className: 'soft small', textContent: text });
 const card = (at, wrong, ...kids) => el('section', { className: `card${wrong.some(p => p.at === at) ? ' wrong' : ''}` }, ...kids,
   ...wrong.filter(p => p.at === at).map(p => el('p', { className: 'wrongText', textContent: p.text })));
 
+const PHONE = new URLSearchParams(location.search).get('phone'), joined = /^\d{1,2}$/.test(PHONE ?? ''), organiser = PHONE === '0';
 let form = newForm(), showProblems = false, moreOpen = false;
 
 /** Draws a screen again, keeping the cursor where it was. */
 function draw(make, fresh) {
   const id = document.activeElement?.id, y = scrollY;
   root.replaceChildren(...make());
-  if (fresh) { scrollTo(0, 0); root.querySelector('h1').focus(); } else { $(id)?.focus(); scrollTo(0, y); }
+  if (fresh) { scrollTo(0, 0); root.querySelector('h1').focus({ preventScroll: true }); } else { $(id)?.focus(); scrollTo(0, y); }
 }
 const heading = text => el('h1', { textContent: text, tabIndex: -1 });
 const bar = (...kids) => el('div', { className: 'bar' }, el('div', {}, ...kids));
@@ -106,8 +111,10 @@ function agree(c) {
   draw(() => [heading(c.title),
     el('section', { className: 'card' }, el('h2', { textContent: 'The rules' }), el('ul', {}, explain(c).map(t => el('li', { textContent: t })))),
     el('section', { className: 'card' }, el('h2', { textContent: `${c.entries.length} entries` }), el('ul', {}, c.entries.map(t => el('li', { textContent: t })))),
-    button('← Change the contest', () => setUp(true)),
-    bar(button('Try it as a judge', () => score(c), { className: 'main' }))], true);
+    (!joined || organiser) && button('← Change the contest', () => setUp(true)),
+    joined && organiser ? bar(el('div', { id: 'who' }, ...whoIsHere(c)))
+      : bar(button(joined ? 'I agree. Start scoring' : 'Try it as a judge', () => score(c), { className: 'main' }))].filter(Boolean), true);
+  offered = c;
 }
 
 // ── One judge's scoresheet ──────────────────────────────────────────────────
@@ -162,12 +169,77 @@ function score(c) {
       el('section', { className: 'card' }, el('ul', {}, c.entries.map(e => el('li', {}, el('b', { textContent: e }), `: ${said(e)}`, notes[e] && el('p', { className: 'soft small', textContent: notes[e] }))))),
       el('p', { textContent: 'Once locked, you cannot change them. Nobody sees them until every judge has locked.' }),
       button('← Change something', () => again(true)),
-      bar(button('Lock them', done, { className: 'main' }))], true);
+      el('p', { id: 'trouble', role: 'alert', className: 'wrongText' }),
+      bar(button('Lock them', joined ? () => tellPhone({ cid: view.cid, answers: a }) : done, { className: 'main' }))], true);
   }
   const done = () => draw(() => [heading('This was practice'),
-    el('section', { className: 'card' }, el('p', { className: 'good', textContent: 'The scoresheet is filled in correctly.' }), el('p', { textContent: 'Nothing was sent or saved. The screens are not joined to the judging phones yet.' })),
+    el('section', { className: 'card' }, el('p', { className: 'good', textContent: 'The scoresheet is filled in correctly.' }), el('p', { textContent: 'Nothing was sent or saved.' })),
     bar(button('Back to setting up', () => setUp(true), { className: 'main' }))], true);
   again(true);
 }
 
-setUp();
+// ── Joined to a pretend phone ───────────────────────────────────────────────
+let view = newView(organiser), offered = null, at = null, shared = null, sharedFrom = null, anotherOne = false;
+
+/** Under the rules, on the organiser's phone: who has joined, and the start button once there are enough. */
+function whoIsHere(c) {
+  const wait = notYet(view, c);
+  return [soft(view.joined.length ? `Joined: ${view.joined.join(', ')}.` : 'Nobody has joined yet.'), wait && view.joined.length > 0 && soft(wait),
+    button('Start the contest', () => { anotherOne = false; tellPhone({ card: c }); }, { className: 'main', id: 'start', disabled: !!wait }),
+    el('p', { id: 'trouble', role: 'alert', className: 'wrongText' })].filter(Boolean);
+}
+async function tellPhone(x) {
+  const pressed = document.activeElement;
+  if (pressed?.tagName === 'BUTTON') pressed.disabled = true;
+  const ok = await fetch(`/phone/${PHONE}/press`, { method: 'POST', body: JSON.stringify(x) }).then(r => r.ok, () => false);
+  if (ok) return;
+  if (pressed) pressed.disabled = false;
+  if ($('trouble')) $('trouble').textContent = 'That did not reach the phone. Try again.';
+}
+
+function howItGoes() {
+  const s = status(view), done = view.stage === 'result' && holds(view), per = view.card?.scale?.per ?? 1;
+  const order = done ? winners(view) : [];
+  return [heading(view.card?.title ?? (organiser ? 'Organiser' : `Judge ${PHONE}`)),
+    done && el('section', { className: 'card' }, el('ol', { className: 'places' }, ...order.map((e, i) => el('li', {},
+      el('span', { className: 'soft', textContent: view.card.places ? placeName(i) : 'Winner' }), ' ', el('b', { textContent: view.card.entries[e] }),
+      !view.card.sitOut && el('span', { className: 'soft small', textContent: ` ${pointsText(view.said.totals[e] / per)} points` })))),
+      ...(shared ? tieNote(shared.statement, order).map(soft) : [])),
+    el('section', { className: 'card' }, el('div', { role: 'status' }, el('h2', { className: s.kind === 'bad' ? 'wrongText' : s.kind === 'good' ? 'good' : '', textContent: s.head }),
+      ...s.lines.map(t => el('p', { textContent: t }))),
+      ...s.buttons.map((b, i) => button(b.text, () => tellPhone({ cid: view.cid, ...b.press }), { className: 'main', id: `do${i}`, style: 'margin-top:.7rem' })),
+      el('p', { id: 'trouble', role: 'alert', className: 'wrongText' })),
+    done && view.link && el('p', {}, el('a', { href: view.link, target: '_blank', rel: 'noopener', textContent: 'Open the full result' })),
+    organiser && (view.stage === 'result' || view.stage === 'stopped') && button('Set up another contest', () => { anotherOne = true; place(); }, { id: 'another' }),
+  ].filter(Boolean);
+}
+
+/** Shows the right screen. Never redraws a form somebody is filling in. */
+function place() {
+  const want = organiser && (anotherOne || !view.cid) ? 'set up' : view.stage === 'scoring' ? `score ${view.cid}` : 'status', fresh = want !== at;
+  at = want;
+  if (want === 'set up') {
+    if (fresh) setUp(true);
+    else if ($('who') && offered) $('who').replaceChildren(...whoIsHere(offered));
+  } else if (want === 'status') draw(howItGoes, fresh);
+  else if (fresh) agree(view.card);
+  if (view.sheetProblem && $('trouble')) $('trouble').textContent = view.sheetProblem;
+}
+async function readResult() {
+  const link = view.link;
+  if (!link || link === sharedFrom) return;
+  sharedFrom = link;
+  const got = await readShared(await fromLink(location.origin + link));
+  if (view.link === link && !got.problem) { shared = got; place(); }
+}
+if (joined) {
+  let soon;
+  new EventSource(`/phone/${PHONE}/events`).onmessage = m => {
+    const was = view.cid;
+    step(view, JSON.parse(m.data));
+    if (view.cid !== was) { shared = sharedFrom = null; anotherOne = false; }
+    clearTimeout(soon);
+    soon = setTimeout(() => { place(); readResult(); }, 30);
+  };
+  place();
+} else setUp();
