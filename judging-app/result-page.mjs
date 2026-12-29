@@ -32,12 +32,14 @@ const table = (head, rows) => el('div', { className: 'scroll' }, el('table', {},
   el('tbody', {}, ...rows.map(r => el('tr', {}, ...r.map(c => el('td', { textContent: c })))))));
 
 function scoreTable({ list, opened }) {
-  const { entries, criteria } = list, one = v => (v === SAT_OUT ? 'sat out' : Array.isArray(v) ? v.join(' · ') : String(v));
+  const { entries, criteria, scale } = list, one = v => (v === SAT_OUT ? 'sat out' : Array.isArray(v) ? v.map(one).join(' · ') : pointsText(v / (scale?.per ?? 1)));
+  const notes = entries.flatMap(e => opened.filter(s => s.notes?.[e]).map(s => [e, s.judge, s.notes[e]]));
   const rows = entries.map(e => [e, ...opened.map(s => one(s.scores[e]))]);
   return [el('h2', { textContent: 'Every score' }),
     ...(criteria ? [el('p', { className: 'small soft', textContent: `In each box: ${criteria.map(c => `${c.name} (× ${c.weight})`).join(' · ')}. Multiply, then add them all up to get the points.` })] : []),
     ...(list.picks ? [el('p', { className: 'small soft', textContent: `Judges picked favourites, worth ${list.picks.join(', ')} points, best first.` })] : []),
-    table(['', ...opened.map(s => s.judge)], rows)];
+    table(['', ...opened.map(s => s.judge)], rows),
+    ...(notes.length ? [el('h2', { textContent: 'What the judges said' }), table(['Entry', 'Judge', 'Comment'], notes)] : [])];
 }
 
 async function show() {
@@ -68,9 +70,10 @@ async function show() {
     el('span', { textContent: s.order ? placeName(i) : 'Winner' }), el('b', { textContent: s.entries[e] })))));
   for (const t of tieNote(s, order)) box.append(el('p', { className: 'soft', textContent: t }));
   if (look.message) box.append(el('p', { textContent: look.message }));
-  const ranked = s.entries.map((_, i) => i).sort((a, b) => s.totals[b] / (s.judgedBy?.[b] ?? 1) - s.totals[a] / (s.judgedBy?.[a] ?? 1) || a - b);
+  const per = s.per ?? 1, ranked = s.entries.map((_, i) => i).sort((a, b) => s.totals[b] / (s.judgedBy?.[b] ?? 1) - s.totals[a] / (s.judgedBy?.[a] ?? 1) || a - b);
   box.append(el('h2', { textContent: 'Points' }), table(['Entry', ...(s.judgedBy ? ['Judges', 'Total', 'Average'] : ['Total'])],
-    ranked.map(i => [s.entries[i], ...(s.judgedBy ? [s.judgedBy[i], s.totals[i], pointsText(s.totals[i] / s.judgedBy[i])] : [s.totals[i]])])));
+    ranked.map(i => [s.entries[i], ...(s.judgedBy ? [s.judgedBy[i], pointsText(s.totals[i] / per), pointsText(s.totals[i] / per / s.judgedBy[i])] : [pointsText(s.totals[i] / per)])])));
+  if (s.drop) box.append(el('p', { className: 'small soft', textContent: 'The highest and the lowest mark for each entry were left out of its points.' }));
   if (scores) box.append(...scoreTable(scores));
   box.append(el('div', { className: `check ${says.kind}` }, el('div', {}, el('strong', { textContent: says.head }), ...says.lines.map(t => el('p', { className: 'small', textContent: t }))),
     ...(rows ? [qrPicture(rows)] : [])));

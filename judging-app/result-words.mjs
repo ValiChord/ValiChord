@@ -5,7 +5,7 @@
 export const placeName = i => `${i + 1}${['st', 'nd', 'rd'][(i + 1) % 100 - (i + 1) % 10 === 10 ? 3 : i % 10] ?? 'th'}`;
 export const pointsText = x => String(Math.round(x * 100) / 100);
 
-/** Says when entries have the same points, because the order between them means nothing. */
+/** Says when entries have the same points, because the order between them may mean nothing. */
 export function tieNote(s, order) {
   const per = i => s.totals[i] / (s.judgedBy?.[i] ?? 1), same = (a, b) => Math.abs(per(a) - per(b)) < 1e-9;
   const groups = [];
@@ -13,7 +13,7 @@ export function tieNote(s, order) {
     const g = s.entries.map((_, i) => i).filter(i => same(i, e));
     if (g.length > 1 && !groups.some(o => o.includes(e))) groups.push(g);
   }
-  return groups.map(g => `Tie: ${g.map(i => s.entries[i]).join(' and ')} have the same points.`);
+  return groups.map(g => `Tie: ${g.map(i => s.entries[i]).join(' and ')} have the same points.${s.tieBreak ? ' The judges agreed a tie-break rule before scoring. If that is level too, the order between them means nothing.' : ''}`);
 }
 
 /** The check panel: { kind: 'good' | 'warn' | 'bad', head, lines }. */

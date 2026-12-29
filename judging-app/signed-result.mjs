@@ -27,6 +27,8 @@ export async function resultStatement(g) {
     totals: said.totals, winner: said.winner, ...(said.order && { order: said.order }),
     // Needed to follow the averages when judges sat out.
     ...(list.sitOut && { judgedBy: judgedBy(list) }),
+    // How to read the points: shown divided by `per`, highest and lowest left out, ties settled by an agreed rule.
+    ...(list.scale?.per > 1 && { per: list.scale.per }), ...(list.drop && { drop: true }), ...(list.tieBreak && { tieBreak: true }),
     unopened: said.unopened?.length ?? 0, judges: card.judges.map(j => j.key),
   };
 }

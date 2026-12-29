@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<!-- The page may run its own files and nothing else, and may not send anything anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Judging</title>
+<style>
+:root{--accent:#2467ab;--text:#1d2129;--soft:#565d6b;--line:#c9cfd9;--bad:#b3261e;--good:#1b7a3d}
+*{box-sizing:border-box;margin:0}
+body{background:#eef1f5;color:var(--text);font:18px/1.55 Verdana,system-ui,sans-serif}
+main{max-width:620px;margin:0 auto;padding:1rem 1rem 7rem}
+h1{font-size:1.6rem;line-height:1.25;margin:.4rem 0 1rem;overflow-wrap:anywhere}
+h1:focus{outline:none}
+h2{font-size:1.15rem;margin-bottom:.6rem;overflow-wrap:anywhere}
+p{margin:.4rem 0;overflow-wrap:anywhere}
+.soft{color:var(--soft)}.small{font-size:.88rem}
+.card{background:#fff;border-radius:12px;padding:1.1rem;margin-bottom:1rem;border:2px solid transparent}
+.card.wrong{border-color:var(--bad)}
+.wrongText{color:var(--bad);font-weight:600}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:#fff;border:1px solid #7f8898;border-radius:10px;min-height:48px;padding:.5rem 1rem}
+button.main{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;width:100%;font-size:1.1rem}
+button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+input[type=text],textarea{width:100%;border:1px solid #7f8898;border-radius:8px;padding:.6rem;min-height:48px;background:#fff}
+input[type=text].short{width:6rem;flex:none}
+input[type=checkbox]{width:26px;height:26px;flex:none;margin-top:.1rem;accent-color:var(--accent)}
+label.tick{display:flex;gap:.8rem;align-items:flex-start;padding:.6rem 0}
+label.tick.off{color:var(--soft)}
+.row{display:flex;gap:.5rem;align-items:center;margin:.45rem 0}
+.row input[type=text]{flex:1;min-width:0}
+.ways{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
+.ways button{min-height:92px;font-size:1.05rem}
+.choices{display:flex;flex-wrap:wrap;gap:.45rem}
+.choices button{min-width:48px;padding:.4rem .5rem}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+details>div{padding-top:.6rem}
+.part{border-top:1px solid var(--line);padding:.8rem 0}
+.part:first-child{border-top:0}
+ul{padding-left:1.3rem}li{margin:.35rem 0}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:.7rem 1rem}
+.bar>div{max-width:588px;margin:0 auto}
+.good{color:var(--good);font-weight:600}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (max-width:360px){.ways{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main id="screen"></main>
+<noscript>This page needs JavaScript.</noscript>
+<script type="module" src="./app.mjs"></script>
+</body>
+</html>

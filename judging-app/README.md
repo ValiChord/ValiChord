@@ -1,6 +1,6 @@
 # Judging app: the parts built so far
 
-Plan: [docs/JUDGING_APP_PLAN.md](../docs/JUDGING_APP_PLAN.md). There is no app yet. This folder holds the pieces it will use and a way to try them on one PC.
+Plan: [docs/JUDGING_APP_PLAN.md](../docs/JUDGING_APP_PLAN.md). The first screens exist, for practice only. This folder holds the pieces it will use and a way to try them on one PC.
 
 | Part | What it does |
 |---|---|
@@ -11,6 +11,8 @@ Plan: [docs/JUDGING_APP_PLAN.md](../docs/JUDGING_APP_PLAN.md). There is no app y
 | `share-link.mjs`, `result-words.mjs`, `qr.mjs` | A result inside a link: how it is packed, what a reader may believe of it, what the page may say, and a QR code maker. |
 | `result.html`, `result-page.mjs` | The page that opens a link or saved file, checks it on the reader's device, and prints it with certificates. Online at https://valichord-demo.onrender.com/r/, and any other website can host a copy. |
 | `offline.mjs` | Keeps the result page, never a result, on the reader's device after one visit, so it opens later codes with no internet. |
+| [`contest-check.mjs`](../demo/contest-check.mjs) | The rules every phone checks: criteria, picks, places, finer scores, leaving out the highest and lowest, tie-breaks, comments, sitting out. |
+| [`app/`](app/) | The app's screens. So far: set up a contest, what the judges agree to, and one judge's scoresheet. They are not joined to the phones yet, and nothing leaves the page. To try them: `python -m http.server 8092` in the repository's main folder, then open http://localhost:8092/judging-app/app/. |
 | `pretend-phones/` | An organiser and three judges (or more), each with its own Holochain, playing whole contests. Also plays the cheats. |
 
 ## Two results, and which one counts
