@@ -22,7 +22,7 @@ def _files():
         if path in seen:
             continue
         seen.add(path)
-        found = re.findall(r"""(?:from|src=|import)\s*['"](\.[^'"]+\.mjs)['"]""", _read(path))
+        found = re.findall(r"""(?:from|src=|import|register\()\s*['"](\.[^'"]+\.mjs)['"]""", _read(path))
         todo += [os.path.normpath(os.path.join(os.path.dirname(path), f)).replace(os.sep, "/") for f in found]
     return seen
 
@@ -43,6 +43,12 @@ def test_every_file_the_page_loads_is_served(client):
         assert got.status_code == 200, path
         assert got.mimetype == "text/javascript", path
         assert got.get_data(as_text=True).replace("\r\n", "\n") == _read(path)
+
+
+def test_the_offline_copy_keeps_every_file_the_page_loads():
+    kept = re.search(r"const FILES = \[(.*?)\]", _read("judging-app/offline.mjs")).group(1)
+    kept = {os.path.normpath("judging-app/" + f).replace(os.sep, "/") for f in re.findall(r"'([^']+)'", kept)}
+    assert kept == _files() - {"judging-app/result.html", "judging-app/offline.mjs"}
 
 
 def test_every_file_the_page_loads_is_in_the_image():

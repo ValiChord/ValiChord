@@ -10,7 +10,7 @@ COPY demo/app.py demo/demo_runner.py demo/custom_runner.py demo/ai_validator_cma
      demo/judging.py demo/contest-check.mjs /app/demo/
 # The judging result page at /r/. test_result_page.py checks this list.
 COPY judging-app/result.html judging-app/result-page.mjs judging-app/result-words.mjs \
-     judging-app/share-link.mjs judging-app/signed-result.mjs judging-app/qr.mjs /app/judging-app/
+     judging-app/share-link.mjs judging-app/signed-result.mjs judging-app/qr.mjs judging-app/offline.mjs /app/judging-app/
 COPY demo/synthetic_study/ /app/demo/synthetic_study/
 COPY demo/static/ /app/demo/static/
 
