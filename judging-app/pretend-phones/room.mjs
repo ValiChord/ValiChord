@@ -46,81 +46,22 @@
  *
  * JUDGES=5 changes the number of judges (default 3). JUDGES=10 runs 11 copies of Holochain: allow 5 GB of free memory.
  *
- * Needs: HOLOCHAIN_BIN   folder with holochain and kitsune2-bootstrap-srv
- *        CLIENT_MODULES  a node_modules folder with @holochain/client
- *        COURIER_WASM    the built courier module
+ * Needs the three settings listed at the top of phones.mjs.
  */
 import fs from 'node:fs';
-import path from 'node:path';
 import crypto from 'node:crypto';
-import readline from 'node:readline';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { checkSigned } from '../signed-result.mjs';
+import { ready, switchOn } from './phones.mjs';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..'), DEMO = `${REPO}/demo`;
-const { HOLOCHAIN_BIN: BIN, CLIENT_MODULES, COURIER_WASM } = process.env;
 const [runArg, ...games] = process.argv.slice(2);
-if (!BIN || !CLIENT_MODULES || !COURIER_WASM || !runArg || !games.length) {
+if (!ready || !runArg || !games.length) {
   console.error('See the top of room.mjs for what to give it.');
   process.exit(2);
 }
-const RUN = path.resolve(runArg), JUDGES = Number(process.env.JUDGES ?? 3), LAST = `Judge ${JUDGES}`;
-if (fs.existsSync(RUN)) { console.error('That run folder already exists; use a new name.'); process.exit(2); }
-fs.mkdirSync(RUN, { recursive: true });
-
-import { checkSigned } from '../signed-result.mjs';
-
-const T0 = Date.now(), seen = [];
-const ALL = JUDGES + 1, count = ev => seen.filter(e => e.ev === ev).length;
-const bootLog = fs.openSync(`${RUN}/boot.log`, 'a');
-const introducer = spawn(`${BIN}/kitsune2-bootstrap-srv.exe`, ['--listen', '127.0.0.1:9100'], { stdio: ['ignore', bootLog, bootLog], windowsHide: true });
-
-const phones = Array.from({ length: JUDGES + 1 }, (_, i) => {
-  const d = `${RUN}/p${i}`;
-  fs.mkdirSync(d);
-  for (const f of fs.readdirSync(DEMO).filter(f => /\.(mjs|yaml)$/.test(f))) fs.copyFileSync(`${DEMO}/${f}`, `${d}/${f}`);
-  fs.symlinkSync(CLIENT_MODULES, `${d}/node_modules`, 'junction');
-  fs.writeFileSync(`${d}/cc.yaml`, fs.readFileSync(`${d}/conductor-config-node.yaml`, 'utf8')
-    // Holochain waits 60 seconds for a phone that has died before asking another. In a room of phones that is far too long.
-    .replace(/^network:\r?$/m, 'network:\n  request_timeout_s: 15')
-    .replaceAll('__BOOTSTRAP_URL__', 'http://127.0.0.1:9100').replaceAll('__ADMIN_PORT__', String(4600 + i)));
-  const phone = spawn('node', [`${HERE}/phone.mjs`, i ? 'validator' : 'researcher', String(i), d, BIN, `${REPO}/valichord/workdir`, COURIER_WASM],
-    { stdio: ['pipe', 'pipe', fs.openSync(`${d}/err.log`, 'a')], windowsHide: true });
-  readline.createInterface({ input: phone.stdout }).on('line', line => {
-    const e = JSON.parse(line); seen.push(e);
-    const { at, who, ev, invite, cid, ...x } = e;
-    console.log(((at - T0) / 1000).toFixed(1).padStart(6), who.padEnd(10), ev, Object.keys(x).length ? JSON.stringify(x) : '');
-  });
-  phone.stdin.on('error', () => {}); // a phone that died
-  return phone;
-});
-const press = (i, x) => phones[i].stdin.write(`${JSON.stringify(x)}\n`);
-let joining = true;
-async function wait(f, ms) {
-  for (const t = Date.now(); Date.now() - t < ms;) {
-    const x = f(); if (x) return x;
-    if (joining && count('FAULT')) return null;
-    await new Promise(r => setTimeout(r, 50));
-  }
-  return null;
-}
-function end(code) {
-  phones.forEach((_, i) => { try { press(i, { off: 1 }); } catch { /* already off */ } });
-  setTimeout(() => { introducer.kill(); process.exit(code); }, 2000);
-}
-
-// One PC plays every phone, so more than five judges need longer, and join one at a time.
-const SLOW = JUDGES > 5 ? 3 : 1, AT_ONCE = JUDGES > 5 ? 1 : JUDGES;
-await wait(() => count('switched on') === ALL, 150000 * SLOW);
-press(0, { scan: { seed: `phones-${crypto.randomUUID()}` } });
-const qr = await wait(() => seen.find(e => e.ev === 'QR'), 150000 * SLOW);
-for (let i = 1; qr && i <= JUDGES; i++) {
-  press(i, { scan: qr.invite });
-  if (i % AT_ONCE === 0 && i < JUDGES && !await wait(() => count('sees judge') >= i, 200000)) break;
-}
-if (!qr || !await wait(() => count('sees judge') >= JUDGES, 200000)) { console.log('NOT ALL JOINED'); end(1); }
+const JUDGES = Number(process.env.JUDGES ?? 3), LAST = `Judge ${JUDGES}`, ALL = JUDGES + 1;
+const { RUN, SLOW, phones, seen, press, wait, joinAll, end } = switchOn(runArg, JUDGES);
+if (!await joinAll()) end(1);
 else {
-  joining = false;
   // The quiet judge's scores must be in the totals every living phone agrees with.
   const CRITERIA = [{ name: 'Taste', weight: 50 }, { name: 'Looks', weight: 30 }, { name: 'Originality', weight: 20 }];
   const fullTotals = (cid, weighted) => [0, 1, 2, 3].map(j => phones.slice(1).reduce((t, _, n) => t
