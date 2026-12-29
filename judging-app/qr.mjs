@@ -1,6 +1,7 @@
 /**
  * qr.mjs: text to a QR code, so the share page loads nothing from anywhere else.
- * Byte mode, lowest error correction (level L), which packs the most in.
+ * Lowest error correction (level L), which packs the most in. A long run of digits at
+ * the end goes in as digits, three to every 10 bits; everything before it as bytes.
  * Returns rows of true (dark) and false, or null if the text is too long.
  */
 const EC_PER_BLOCK = [7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30];
@@ -37,12 +38,25 @@ function remainder(data, div) {
   return r;
 }
 
+function split(text) {
+  const digits = /\d{20,}$/.exec(text)?.[0] ?? '';
+  return { bytes: new TextEncoder().encode(text.slice(0, text.length - digits.length)), digits };
+}
+const digitCount = v => (v < 10 ? 10 : v < 27 ? 12 : 14);
+const bitsNeeded = ({ bytes, digits }, v) => 4 + (v < 10 ? 8 : 16) + bytes.length * 8
+  + (digits && 4 + digitCount(v) + Math.floor(digits.length / 3) * 10 + [0, 4, 7][digits.length % 3]);
+
 /** The text as codewords: split into blocks, each with its error correction, then interleaved. */
-function pack(bytes, v) {
+function pack({ bytes, digits }, v) {
   const bits = [], put = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push((x >>> i) & 1); };
   put(4, 4);
   put(bytes.length, v < 10 ? 8 : 16);
   bytes.forEach(b => put(b, 8));
+  if (digits) {
+    put(1, 4);
+    put(digits.length, digitCount(v));
+    for (const [three] of digits.matchAll(/\d{1,3}/g)) put(Number(three), [0, 4, 7, 10][three.length]);
+  }
   const room = dataCodewords(v) * 8;
   put(0, Math.min(4, room - bits.length));
   while (bits.length % 8) bits.push(0);
@@ -115,10 +129,10 @@ function penalty(m) {
 }
 
 export function qr(text, mask) {
-  const bytes = new TextEncoder().encode(text);
+  const parts = split(text);
   let v = 1;
-  while (v <= 40 && 4 + (v < 10 ? 8 : 16) + bytes.length * 8 > dataCodewords(v) * 8) v++;
+  while (v <= 40 && bitsNeeded(parts, v) > dataCodewords(v) * 8) v++;
   if (v > 40) return null;
-  const words = pack(bytes, v), tries = (mask === undefined ? [...MASKS.keys()] : [mask]).map(k => draw(words, v, k));
+  const words = pack(parts, v), tries = (mask === undefined ? [...MASKS.keys()] : [mask]).map(k => draw(words, v, k));
   return tries.length === 1 ? tries[0] : tries.map(m => [penalty(m), m]).reduce((a, b) => (b[0] < a[0] ? b : a))[1];
 }

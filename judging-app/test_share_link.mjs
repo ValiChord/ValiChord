@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { fingerprint, judgedBy, newSecret, placesOf, totals } from '../demo/contest-check.mjs';
 import { cardProblem } from './contest-notes.mjs';
 import { resultStatement, toBase64 } from './signed-result.mjs';
-import { fromLink, readShared, shareable, toLink } from './share-link.mjs';
+import { fromLink, readShared, shareable, toLink, toQrLink } from './share-link.mjs';
 import { qr } from './qr.mjs';
 import { panel, placeName, tieNote } from './result-words.mjs';
 
@@ -105,10 +105,35 @@ test('a tiny link that unpacks to something huge is refused', async () => {
 test('ten judges and twelve entries still fit in a QR code', async t => {
   const entries = Array.from({ length: 12 }, (_, i) => `Entry number ${i + 1}`);
   for (const n of [3, 5, 10]) {
-    const { short, full } = await contest({ n, entries }), [s, f] = [await toLink(PAGE, short), await toLink(PAGE, full)], code = qr(s);
-    t.diagnostic(`${n} judges: short ${s.length}, full ${f.length}, QR ${code.length} squares across`);
-    assert.ok(code);
+    const { short, full } = await contest({ n, entries }), [s, f, q] = [await toLink(PAGE, short), await toLink(PAGE, full), await toQrLink(PAGE, full)], code = qr(q);
+    t.diagnostic(`${n} judges: short ${s.length}, full ${f.length}, QR ${code.length} squares across (was ${qr(s).length})`);
+    // 117 across was read off a screen by a real phone on 29 Dec 2026; 141 was not.
+    assert.ok(code.length <= 117);
   }
+});
+
+test('the QR link brings back exactly the short result, whatever the contest', async () => {
+  const look = { date: '28 December 2026', message: 'Diolch â phawb', colour: '#aa3300' };
+  const cases = [{}, { n: 10 }, { n: 5, signers: 3, look }, { rules: { sitOut: true, places: 2 }, out: { 'Judge 1': ['Lemon'] }, score: (j, e) => (j === 0 && e === 0 ? 'out' : 9 - e) }, { n: 5, shut: ['Judge 5'], score: (_, e) => (e ? 1 : 10) }];
+  for (const c of cases) {
+    const { short, full } = await contest(c), link = await toQrLink(PAGE, { ...full, look: { ...c.look, logo: 'data:image/png;base64,AAAA' } });
+    assert.match(link, /#n=\d+$/);
+    assert.deepEqual(await fromLink(link), short);
+    assert.deepEqual(await round(short), await readShared(await fromLink(link)));
+  }
+});
+
+test('an odd result falls back to the usual link, and a damaged QR link never passes', async () => {
+  const { short } = await contest(), odd = structuredClone(short);
+  odd.statement.extra = 'x';
+  assert.match(await toQrLink(PAGE, odd), /#r=/);
+  assert.deepEqual(await fromLink(await toQrLink(PAGE, odd)), odd);
+  const link = await toQrLink(PAGE, short), start = link.indexOf('#n=') + 3;
+  for (let i = start; i < link.length; i += 7) {
+    const v = await readShared(await fromLink(link.slice(0, i) + (Number(link[i]) + 1) % 10 + link.slice(i + 1)));
+    assert.ok(v.problem || v.signatures.signed < 3, `digit ${i - start}`);
+  }
+  for (const l of [link.slice(0, -1), link.slice(0, start + 40), `${PAGE}#n=`, `${PAGE}#n=0`, `${PAGE}#n=1`, `${PAGE}#n=${'9'.repeat(8000)}`, `${PAGE}#n=${'9'.repeat(8001)}`]) assert.ok((await readShared(await fromLink(l))).problem);
 });
 
 test('the QR code maker: known answers, and text that is too long', async () => {
