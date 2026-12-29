@@ -12,7 +12,7 @@ Plan: [docs/JUDGING_APP_PLAN.md](../docs/JUDGING_APP_PLAN.md). The first screens
 | `result.html`, `result-page.mjs` | The page that opens a link or saved file, checks it on the reader's device, and prints it with certificates. Online at https://valichord-demo.onrender.com/r/, and any other website can host a copy. |
 | `offline.mjs` | Keeps the result page, never a result, on the reader's device after one visit, so it opens later codes with no internet. |
 | [`contest-check.mjs`](../demo/contest-check.mjs) | The rules every phone checks: criteria, picks, places, finer scores, leaving out the highest and lowest, tie-breaks, comments, sitting out. |
-| [`app/`](app/) | The app's screens. Set up a contest, what the judges agree to, one judge's scoresheet, and how the contest is going (`contest-view.mjs` holds that wording). To practise with no phones, when nothing leaves the page: `python -m http.server 8092` in the repository's main folder, then open http://localhost:8092/judging-app/app/. |
+| [`app/`](app/) | The app's screens. Set up a contest, what the judges agree to, one judge's scoresheet, and how the contest is going (`contest-view.mjs` holds that wording, `templates.mjs` the ready-made contests). To practise with no phones, when nothing leaves the page: `python -m http.server 8092` in the repository's main folder, then open http://localhost:8092/judging-app/app/. |
 | `pretend-phones/` | An organiser and three judges (or more), each with its own Holochain, playing whole contests. Also plays the cheats. `room.mjs` plays set games; `screens.mjs` puts the app's screens on the phones, side by side, for a person to tap; `phones.mjs` switches them on for both. |
 
 ## Two results, and which one counts
@@ -47,6 +47,8 @@ The last two lines need three settings, listed at the top of `phones.mjs`. Joini
 - "Still here" notes are sent once and never pile up. With ten judges, retrying them froze a slow phone. A phone that is waiting asks the others directly, and they repeat what they already said, so one that has finished is not taken for a dead one.
 - One call per phone: a dead phone must not hold up the others (`tell` in `phone.mjs`).
 - A signature proves that a phone's key approved exactly this result. It does not prove who held the phone, or that the contest was real.
+- What the scores mean and what to look for are on the card every judge agrees to, but not in the signed or shared result.
+- The ready-made contests are our own suggestions, not any society's official rules.
 - The contest's name is on the card and signed. The logo, colour, date and message are not signed, and the page says so.
 - The page needs serving from the repository's top folder, because it shares `demo/contest-check.mjs`. It loads nothing else and can send nothing.
 - The courier must be installed under the name `courier`.

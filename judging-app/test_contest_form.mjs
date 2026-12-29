@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blocked, buildContest, evenWeights, explain, fillSheet, newForm } from './app/contest-form.mjs';
+import { bandsNow, blocked, buildContest, evenWeights, explain, fillSheet, guidance, meaning, newForm, startFrom } from './app/contest-form.mjs';
+import { TEMPLATES } from './app/templates.mjs';
 import { cardProblem } from './contest-notes.mjs';
 import { checkContest, fingerprint, newSecret, totals, placesOf, tieKeys, judgedBy } from '../demo/contest-check.mjs';
 
@@ -111,4 +112,62 @@ test('awkward entry names are only names', async () => {
   assert.deepEqual(Object.keys(fillSheet(c, { marks: { constructor: ['1'] } }).scores).includes('constructor'), true);
   assert.equal(fillSheet(c, {}).problems.length, 3);
   await play(c, i => ({ marks: Object.fromEntries(c.entries.map((e, j) => [e, [String(i + j)]])) }));
+});
+
+test('every ready-made contest plays as it stands, and says all its guidance', async () => {
+  for (const t of TEMPLATES) {
+    const f = form({});
+    startFrom(f, t.id);
+    const c = card(f), g = guidance(c);
+    assert.deepEqual(g.lookFor, t.criteria.map(([name, , text]) => ({ name, text })));
+    assert.deepEqual(g.bands.map(b => b.range), ['9 to 10', '7 to 8', '5 to 6', '3 to 4', '0 to 2']);
+    await play(c, i => ({ marks: Object.fromEntries(c.entries.map((e, j) => [e, c.criteria.map((_, k) => String((i + j * 2 + k) % 11))])) }));
+  }
+});
+
+test('changing the kind of contest keeps the names, and loses nothing typed', () => {
+  const f = form({ showScores: true, places: 2, criteria: [{ name: 'Mine', weight: 100, look: 'This' }], top: 20 });
+  startFrom(f, 'cakes');
+  assert.deepEqual([f.title, f.entries.length, f.places, f.showScores, f.top], ['Village show', 4, 2, true, 10]);
+  f.criteria[0].name = 'Flavour';
+  startFrom(f, 'dogs');
+  assert.equal(f.criteria[0].name, 'Behaviour');
+  startFrom(f, 'cakes');
+  assert.equal(f.criteria[0].name, 'Flavour');
+  startFrom(f, '');
+  assert.deepEqual([f.criteria, f.top, f.guide], [[{ name: 'Mine', weight: 100, look: 'This' }], 20, false]);
+  assert.equal(TEMPLATES[0].criteria[0][0], 'Taste');
+});
+
+test('meanings fit any range of scores, and every score has one', () => {
+  for (const top of [1, 2, 3, 4, 5, 6, 7, 10, 20, 50, 100]) for (const per of [1, 2, 10]) {
+    const c = card({ guide: true, top, per });
+    for (let m = 0; m <= top * per; m++) assert.ok(meaning(c, String(m / per)), `${m / per} of ${top}`);
+  }
+  const halves = card({ guide: true, per: 2 });
+  assert.deepEqual(guidance(halves).bands.map(b => b.range), ['9 to 10', '7 to 8.5', '5 to 6.5', '3 to 4.5', '0 to 2.5']);
+  assert.deepEqual(['8.5', '8,5', '9', '0', '', '11', 'x', '8.3'].map(t => meaning(halves, t)), ['Very good', 'Very good', 'Outstanding', 'Needs work', '', '', '', '']);
+  assert.equal(meaning(card({}), '9'), '');
+  // Ones the organiser moved stay where they were put.
+  const f = form({ guide: true }); f.bands[0] = { from: 10, text: 'Perfect' }; f.top = 20;
+  assert.deepEqual(bandsNow(f).map(b => b.from), [10, 14, 6, 0]);
+});
+
+test('guidance that makes no sense is said beside the scores', () => {
+  const bands = (...bs) => at({ guide: true, bands: bs.map(([from, text]) => ({ from, text })) });
+  assert.deepEqual(bands([5, 'Good'], [8, 'Great']), []);
+  for (const bs of [[], [[5, ' ']], [[11, 'Good']], [[NaN, 'Good']], [[5, 'Good'], [5, 'Bad']], [[5, 'x'.repeat(41)]], Array.from({ length: 11 }, (_, i) => [i, 'x'])]) assert.deepEqual(bands(...bs), ['guide'], JSON.stringify(bs));
+  assert.deepEqual(at({ criteria: [{ name: 'Taste', weight: 100, look: 'x'.repeat(121) }] }), ['criteria']);
+  assert.equal(card({ way: 'pick', guide: true }).guide, undefined);
+});
+
+test('a phone refuses a card whose guidance is malformed', () => {
+  const good = card({ guide: true, criteria: [{ name: 'Taste', weight: 100, look: 'Flavour' }] }), judges = JUDGES.map(name => ({ name, key: `k${name}` }));
+  const says = guide => cardProblem({ ...good, judges, guide });
+  assert.equal(says(good.guide), null);
+  for (const g of [null, [], {}, 'x', { other: 1 }, { bands: [] }, { bands: [null] }, { bands: [{ from: 1, text: 'a', more: 1 }] }, { bands: [{ from: 1, text: 'a' }, { from: 2, text: 'b' }] },
+    { bands: [{ from: '1', text: 'a' }] }, { bands: Array(2) }, { lookFor: [] }, { lookFor: [''] }, { lookFor: ['a', 'b'] }, { lookFor: [1] }]) assert.equal(says(g), 'the guidance for judges is not allowed', JSON.stringify(g));
+  const { criteria, ...plain } = good;
+  assert.ok(cardProblem({ ...plain, judges, guide: { lookFor: ['a'] } }));
+  assert.ok(cardProblem({ title: 'x', entries: ['a', 'b'], picks: [1], judges, guide: { bands: [{ from: 0, text: 'a' }] } }));
 });
