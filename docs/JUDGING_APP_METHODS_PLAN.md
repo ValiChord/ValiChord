@@ -54,11 +54,15 @@ Every phone already holds the full result, so this needs no server of ours to st
 | **Short:** name, totals, winner, signatures | about 800 characters | about 1,100 | about 1,800 |
 | **Full:** also names and every score | about 1,200 | about 1,600 | about 2,650 |
 
-*Measured with 12 entries, before any logo.* A QR code can hold these, but the biggest is very dense. A test scanner read the five-judge code from a clean picture and failed on the ten-judge one, so **ten judges' codes are not promised** until tried with a real phone and real paper. So: the QR code carries the short form, and the full form is a link or a file. A logo is too big for either, so it goes on the printout and in the file only.
+*Measured with 12 entries, before any logo.* The QR code uses a tighter form of its own. On 29 December 2026 a real phone read the ten-judge code off a screen, after failing on the first, denser version. **Real paper has not been tried.** In an imitation of a poor printer (150 dpi), codes printed 9 cm wide were read every time; at 100 dpi the ten-judge code mostly failed. So: the QR code carries the short form, and the full form is a link or a file. A logo is too big for either, so it goes on the printout and in the file only.
 
 **The contest's name is signed too**, so a real result cannot be passed off as another contest. The logo, colours, date and message are not, and the page says so.
 
 **Private by default.** The short form has no judges' names. The organiser must turn on the full form, and every judge sees that choice before scoring.
+
+**With no internet.** After one visit the page stays on the reader's device and opens later codes offline. It keeps its own files, never a result. A phone may clear it if it goes unused.
+
+**A scanner in the app, still to build.** The app will carry the same checking page inside it, so anyone with the app can scan and check a result offline from the start, with no website. It comes with the app's screens. The checker must never come from the code itself: a cheat's code could bring a page that always says "signed".
 
 ## 5. Judges sign the result
 

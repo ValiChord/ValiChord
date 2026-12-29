@@ -135,3 +135,8 @@ async function start() {
 async function open() { view = null; shared = await fromLink(location.href); await start(); }
 window.addEventListener('hashchange', open);
 open();
+
+// Keep the page itself, never the result, so that it opens with no internet next time.
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.register('./offline.mjs').then(() => navigator.serviceWorker.ready).then(() => { $('offline').hidden = false; }).catch(() => {});
+}
