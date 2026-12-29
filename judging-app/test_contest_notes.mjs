@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { fingerprint, checkContest } from '../demo/contest-check.mjs';
 import { newContest, hear, sealAnswer, allAnswersSealed, quickResult, waitingFor, differsFromRecord,
   finishedWithout, canFinishWithout, finishNote, stillToTap, stillThere, QUIET_MS, STALL_MS, secondList, checkers, announceWithout, passOnNotes, rebuildSheets,
-  allClosed, announceAll, cardProblem, closeSheets, listIsAsAgreed, lockSheet, sheetsToCheck, sittingOut, tooFewJudges } from './contest-notes.mjs';
+  allClosed, announceAll, cardProblem, closeSheets, listIsAsAgreed, lockSheet, sheetsToCheck, sittingOut, tooFewJudges, sayAgain, inContest } from './contest-notes.mjs';
 
 const card = { cid: 'c', entries: ['x', 'y'], judges: ['a', 'b', 'c'].map(k => ({ key: k, name: `Judge ${k}` })) };
 const said = { totals: [3, 2], winner: 0 };
@@ -479,4 +479,21 @@ test('the lock note says what a judge sits out, and the winner is by average', a
   const list = { entries: ['x', 'y'], sitOut: true, ...sittingOut(g), locks: Object.fromEntries(['a', 'b', 'c'].map(k => [`Judge ${k}`, g.locks[k].f])) };
   assert.ok(listIsAsAgreed({ ...g, list }));
   assert.deepEqual(announceAll([18, 21], list), { totals: [18, 21], winner: 0 });
+});
+
+test('a finished phone that is asked repeats what a lost note said, and nobody is dropped', async () => {
+  const { phones, notes } = await setUp();
+  for (const g of Object.values(phones)) { sealAll(g, notes); openAll(g, notes); saved(g, ['a', 'b', 'c'], 'sealed'); saved(g, ['a', 'b'], 'opened'); }
+  hear(phones.c, 'c', { t: 'saved', round: 0, step: 'opened' }); // c finished, but its note never reached a
+  assert.deepEqual(canFinishWithout(phones.a, 'a').names, ['Judge c']);
+  for (const note of sayAgain(phones.c, 'c')) hear(phones.a, 'c', note);
+  assert.equal(canFinishWithout(phones.a, 'a'), null);
+});
+
+test('a phone repeats only its own steps, and only to somebody in the contest', async () => {
+  const { g } = await setUp();
+  saved(g, ['b', 'c'], 'sealed');
+  assert.deepEqual(sayAgain(g, 'a'), [{ t: 'here', cid: 'c' }]);
+  assert.equal(inContest(g, 'b') && inContest(g, 'org'), true);
+  assert.equal(inContest(g, 'stranger') || inContest(newContest(), 'b'), false);
 });

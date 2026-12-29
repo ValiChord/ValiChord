@@ -41,7 +41,7 @@
  *        one disagrees (Judge 1 says its check disagrees, though its record says otherwise: no signature, and caught)
  *        signs something else (Judge 1 signs a different result)
  *
- * JUDGES=5 changes the number of judges (default 3).
+ * JUDGES=5 changes the number of judges (default 3). JUDGES=10 runs 11 copies of Holochain: allow 5 GB of free memory.
  *
  * Needs: HOLOCHAIN_BIN   folder with holochain and kitsune2-bootstrap-srv
  *        CLIENT_MODULES  a node_modules folder with @holochain/client
@@ -106,10 +106,15 @@ function end(code) {
   setTimeout(() => { introducer.kill(); process.exit(code); }, 2000);
 }
 
-await wait(() => count('switched on') === ALL, 150000);
+// One PC plays every phone, so more than five judges need longer, and join one at a time.
+const SLOW = JUDGES > 5 ? 3 : 1, AT_ONCE = JUDGES > 5 ? 1 : JUDGES;
+await wait(() => count('switched on') === ALL, 150000 * SLOW);
 press(0, { scan: { seed: `phones-${crypto.randomUUID()}` } });
-const qr = await wait(() => seen.find(e => e.ev === 'QR'), 150000);
-for (let i = 1; qr && i <= JUDGES; i++) press(i, { scan: qr.invite });
+const qr = await wait(() => seen.find(e => e.ev === 'QR'), 150000 * SLOW);
+for (let i = 1; qr && i <= JUDGES; i++) {
+  press(i, { scan: qr.invite });
+  if (i % AT_ONCE === 0 && i < JUDGES && !await wait(() => count('sees judge') >= i, 200000)) break;
+}
 if (!qr || !await wait(() => count('sees judge') >= JUDGES, 200000)) { console.log('NOT ALL JOINED'); end(1); }
 else {
   joining = false;
@@ -219,7 +224,7 @@ else {
       || (/decided, wait/.test(game) && of('already decided').length >= left && Date.now() - of('already decided').at(-1).at > 12000)
       || (game === 'two stories' && of('CAUGHT').length === ALL)
       || (of('quick result INCOMPLETE').length >= JUDGES && (game === 'phone dies' || of('could not reach').length >= JUDGES));
-    await wait(settled, 100000);
+    await wait(settled, 100000 * SLOW);
     await new Promise(r => setTimeout(r, 300));
     const start = of('announces')[0]?.at, last = ev => (start && of(ev).length === ALL ? ((of(ev).at(-1).at - start) / 1000).toFixed(1) : null);
     const files = phones.map((_, i) => { try { return fs.readFileSync(`${RUN}/p${i}/result-${cid}.json`, 'utf8'); } catch { return null; } }).filter(Boolean);
