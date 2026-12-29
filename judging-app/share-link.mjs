@@ -1,7 +1,8 @@
 /**
  * share-link.mjs: a judging result inside a link, and what a reader may believe of it.
  *
- *   https://some.page/#r=...
+ *   https://some.page/#r=...   for sending
+ *   https://some.page/#n=...   for a QR code: the same result, all in digits
  *
  * Browsers do not send the part after # to whoever hosts the page.
  *
@@ -13,7 +14,7 @@
  * Everything here can come from a stranger, so readShared trusts none of it.
  */
 import { canonical, checkContest, fingerprint, judgedBy, leaders, placesOf } from '../demo/contest-check.mjs';
-import { canCheckSignatures, checkSigned } from './signed-result.mjs';
+import { canCheckSignatures, checkSigned, fromBase64, rawKey, toBase64 } from './signed-result.mjs';
 
 const MAX_BYTES = 200000, MAX_LOGO = 300000;
 const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -47,8 +48,51 @@ export async function toLink(page, shared) {
   return `${page.split('#')[0]}#r=${btoa(Array.from(packed, b => String.fromCharCode(b)).join('')).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
 }
 
+// The QR form. Keys, signatures and the list's fingerprint go in as plain bytes, each once:
+//   1, number of judges, fingerprint (32), then for each judge: key (36), signed? (1), signature (64), then the words, squeezed.
+const HEAD = [0x84, 0x20, 0x24], WORDS = ['contest', 'title', 'entries', 'totals', 'winner', 'order', 'judgedBy', 'unopened'];
+
+async function toBytes({ statement: s, signatures, look }) {
+  const judges = s.judges.flatMap(k => [...fromBase64(k.slice(1)).slice(3), ...(signatures[k] ? [1, ...fromBase64(signatures[k])] : [0])]);
+  const words = new TextEncoder().encode(JSON.stringify([...WORDS.map(w => s[w] ?? null), look ?? null]));
+  return [1, s.judges.length, ...s.list.match(/../g).map(h => parseInt(h, 16)), ...judges, ...await through(new CompressionStream('deflate-raw'), words)];
+}
+
+async function fromBytes(bytes) {
+  let at = 0;
+  const take = n => { if (at + n > bytes.length) throw new Error('cut short'); return bytes.slice(at, at += n); };
+  if (take(1)[0] !== 1) throw new Error('not a form this page knows');
+  const [n] = take(1), list = Array.from(take(32), b => b.toString(16).padStart(2, '0')).join(''), judges = [], signatures = {};
+  for (let i = 0; i < n; i++) {
+    const key = `u${toBase64([...HEAD, ...take(36)])}`;
+    judges.push(key);
+    if (take(1)[0]) signatures[key] = toBase64(take(64));
+  }
+  const words = JSON.parse(new TextDecoder().decode(await through(new DecompressionStream('deflate-raw'), bytes.slice(at), MAX_BYTES)));
+  const said = Object.fromEntries(WORDS.map((w, i) => [w, words[i]]).filter(([, x]) => x !== null)), look = words[WORDS.length];
+  return { statement: { v: 1, ...said, list, judges }, signatures, ...(look && { look }) };
+}
+
+/** The shortest link for a QR code, always without scores. Falls back to the usual link if the result would not come back exactly the same. */
+export async function toQrLink(page, shared) {
+  const { full, look: { logo, ...look } = {}, ...rest } = shared, short = { ...rest, ...(Object.keys(look).length && { look }) };
+  try {
+    if (!short.statement.judges.every(rawKey)) throw new Error('not judges\' keys');
+    const digits = BigInt(`0x${(await toBytes(short)).map(b => b.toString(16).padStart(2, '0')).join('')}`).toString(), link = `${page.split('#')[0]}#n=${digits}`;
+    if (canonical(await fromLink(link)) === canonical(short)) return link;
+  } catch { /* an odd result: use the usual link */ }
+  return toLink(page, short);
+}
+
 /** What a link holds, or null if there is nothing readable in it. */
 export async function fromLink(link) {
+  const digits = /#n=(\d{1,8000})$/.exec(link)?.[1];
+  if (digits) {
+    try {
+      const hex = BigInt(digits).toString(16);
+      return await fromBytes(Uint8Array.from(hex.padStart(hex.length + hex.length % 2, '0').match(/../g), h => parseInt(h, 16)));
+    } catch { return null; }
+  }
   const packed = /#r=([\w-]+)$/.exec(link)?.[1];
   if (!packed || packed.length > MAX_BYTES) return null;
   try {

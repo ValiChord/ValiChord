@@ -7,7 +7,7 @@
  */
 import { SAT_OUT } from '../demo/contest-check.mjs';
 import { qr } from './qr.mjs';
-import { fromLink, readShared, toLink } from './share-link.mjs';
+import { fromLink, readShared, toLink, toQrLink } from './share-link.mjs';
 import { panel, placeName, pointsText, tieNote } from './result-words.mjs';
 
 const $ = id => document.getElementById(id);
@@ -60,7 +60,7 @@ async function show() {
   document.documentElement.style.setProperty('--accent', look.colour ?? '#2467ab');
   link = await toLink(PAGE, shared);
   // The code on paper is always the short form: no judges' names, no single scores.
-  const { full, ...short } = shared, rows = qr(full ? await toLink(PAGE, short) : link);
+  const rows = qr(await toQrLink(PAGE, shared));
 
   box.append(el('header', {}, ...(look.logo ? [el('img', { src: look.logo, alt: '' })] : []), el('div', {},
     el('h1', { textContent: s.title ?? 'Judging result' }), ...(look.date ? [el('p', { className: 'soft', textContent: look.date })] : []))));

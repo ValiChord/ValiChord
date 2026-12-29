@@ -34,7 +34,7 @@ export async function resultStatement(g) {
 /** The fingerprint this judge's phone should sign, or null if its own check did not agree. */
 export const toSign = async (g, outcome) => (AGREES.includes(outcome) ? fingerprint(await resultStatement(g)) : null);
 
-const fromBase64 = s => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+export const fromBase64 = s => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 export const toBase64 = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 
 /** The 32-byte Ed25519 key inside a Holochain agent key ("uhCAk..."), or null. */
