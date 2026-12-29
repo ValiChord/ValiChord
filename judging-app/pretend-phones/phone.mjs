@@ -460,10 +460,11 @@ async function organise(cid, entries, rules) {
     return;
   }
   if (trick === 'hides a sheet') delete g.sheets[keys.at(-1)];
-  const totals = K.totals(sheetsOf(g), entries, trick === 'weights, wrong sums' ? twisted : criteria);
-  const truth = N.announceWithout(g) ?? N.announceAll(totals, trick === 'sits out, wrong winner' ? { ...g.list, sitOut: undefined } : g.list), lie = { totals, winner: totals.indexOf(Math.min(...totals)) };
+  const totals = K.totals(sheetsOf(g), entries, trick === 'weights, wrong sums' ? twisted : criteria, rules.drop && trick !== 'olympic, drops nothing');
+  const truth = N.announceWithout(g) ?? N.announceAll(totals, trick === 'sits out, wrong winner' ? { ...g.list, sitOut: undefined } : g.list, sheetsOf(g)), lie = { totals, winner: totals.indexOf(Math.min(...totals)) };
   g.said = trick === 'wrong winner' ? lie : truth;
   if (trick === 'picks, wrong order') g.said.order = [truth.order[0], truth.order[2], truth.order[1]];
+  if (trick === 'olympic, forgets the tie-break') g.said = { ...truth, winner: 1, order: [1, 0, 2] };
   const metrics = totals.map((t, j) => ({ metric_name: `entry ${j + 1} total`, produced_value: String(t), expected_value: String(t), within_tolerance: true }));
   await engine('/lock-result', { data_hash_hex: hash, metrics });
   say('announces', { cid });
@@ -489,6 +490,11 @@ async function judge(cid, g) {
   // Picks: this judge's favourites, best first.
   const n = g.card.entries.length, best = Array.from({ length: g.card.picks?.length ?? 0 }, (_, p) => (clear ? (p ? 1 + (i + p) % (n - 1) : 0) : p === 2 ? 3 : (p + (i > 1)) % 2));
   const sheet = { judge: me, scores: Object.fromEntries(g.card.entries.map((e, j) => [e, j === knows ? K.SAT_OUT : g.card.sitOut && !clear ? [9, 7, 3, 1][j] : g.card.picks ? (best.includes(j) ? g.card.picks[best.indexOf(j)] : 0) : g.card.criteria ? g.card.criteria.map((_, c) => mark(j, c)) : mark(j, 0)])), secret: K.newSecret() };
+  if (/^olympic/.test(trick)) {
+    const row = [[10, 15, 15, 15, 20], [14, 14, 15, 16, 16], [8, 8, 8, 8, 8], [2, 2, 2, 2, 2]];
+    sheet.scores = Object.fromEntries(g.card.entries.map((e, j) => [e, row[j][i - 1]]));
+    sheet.notes = { [g.card.entries[0]]: `A comment from ${me}` };
+  }
   const { note, pieces } = await N.lockSheet(g, myKey, sheet);
   N.hear(g, myKey, note);
   for (const [k, piece] of Object.entries(pieces)) tell([k], { ...note, piece });
@@ -544,7 +550,7 @@ async function judge(cid, g) {
   if (trick === 'slow but here' && myKey === keys.at(-1)) await nap(22000);
   if (straggler && trick === 'late and different') outcome = 'UnableToAssess';
   if (trick === 'one disagrees' && myKey === keys[0]) outcome = 'UnableToAssess';
-  say('checks', { cid, outcome, totals: g.said.totals, order: g.said.order, winner: g.said.winner });
+  say('checks', { cid, outcome, totals: g.said.totals, order: g.said.order, winner: g.said.winner, comments: N.sheetsToCheck(g).filter(s => s.notes).length });
   const { lockNote, openNote } = await N.sealAnswer(g, cid, myKey, outcome);
   N.hear(g, myKey, lockNote);
   const send = trick === 'two answers' && myKey === keys[0] ? await twoFaced(cid, g, others) : note => tell(others, note);

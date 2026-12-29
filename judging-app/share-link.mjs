@@ -51,10 +51,13 @@ export async function toLink(page, shared) {
 // The QR form. Keys, signatures and the list's fingerprint go in as plain bytes, each once:
 //   1, number of judges, fingerprint (32), then for each judge: key (36), signed? (1), signature (64), then the words, squeezed.
 const HEAD = [0x84, 0x20, 0x24], WORDS = ['contest', 'title', 'entries', 'totals', 'winner', 'order', 'judgedBy', 'unopened'];
+// Later additions go here, by name, so that codes already printed still read.
+const EXTRAS = ['per', 'drop', 'tieBreak'];
 
 async function toBytes({ statement: s, signatures, look }) {
   const judges = s.judges.flatMap(k => [...fromBase64(k.slice(1)).slice(3), ...(signatures[k] ? [1, ...fromBase64(signatures[k])] : [0])]);
-  const words = new TextEncoder().encode(JSON.stringify([...WORDS.map(w => s[w] ?? null), look ?? null]));
+  const extras = Object.fromEntries(EXTRAS.filter(k => Object.hasOwn(s, k)).map(k => [k, s[k]]));
+  const words = new TextEncoder().encode(JSON.stringify([...WORDS.map(w => s[w] ?? null), look ?? null, ...(Object.keys(extras).length ? [extras] : [])]));
   return [1, s.judges.length, ...s.list.match(/../g).map(h => parseInt(h, 16)), ...judges, ...await through(new CompressionStream('deflate-raw'), words)];
 }
 
@@ -69,8 +72,8 @@ async function fromBytes(bytes) {
     if (take(1)[0]) signatures[key] = toBase64(take(64));
   }
   const words = JSON.parse(new TextDecoder().decode(await through(new DecompressionStream('deflate-raw'), bytes.slice(at), MAX_BYTES)));
-  const said = Object.fromEntries(WORDS.map((w, i) => [w, words[i]]).filter(([, x]) => x !== null)), look = words[WORDS.length];
-  return { statement: { v: 1, ...said, list, judges }, signatures, ...(look && { look }) };
+  const said = Object.fromEntries(WORDS.map((w, i) => [w, words[i]]).filter(([, x]) => x !== null)), [look, extras] = words.slice(WORDS.length);
+  return { statement: { v: 1, ...extras, ...said, list, judges }, signatures, ...(look && { look }) };
 }
 
 /** The shortest link for a QR code, always without scores. Falls back to the usual link if the result would not come back exactly the same. */
@@ -118,6 +121,7 @@ function statementProblem(s) {
   const readable = isObj(s) && s.v === 1 && n >= 2 && n <= 30 && s.entries.every(e => text(e, 200)) && new Set(s.entries).size === n
     && text(s.contest, 200) && (s.title === undefined || text(s.title, 80)) && typeof s.list === 'string'
     && [s.totals, ...(s.judgedBy === undefined ? [] : [s.judgedBy])].every(a => Array.isArray(a) && a.length === n && Array.from(a).every(count))
+    && [undefined, 2, 10].includes(s.per) && [s.drop, s.tieBreak].every(x => x === undefined || x === true)
     && (s.judgedBy ?? []).every(c => c > 0) && count(s.unopened) && Array.isArray(s.judges) && s.unopened < s.judges.length
     && (s.order === undefined || (Array.isArray(s.order) && s.order.length > 0 && s.order.length <= n && new Set(s.order).size === s.order.length));
   if (!readable) return 'this is not a judging result, or it is damaged';
@@ -135,8 +139,8 @@ async function fullProblem(s, full) {
   const list = { ...full.list, locks: { ...full.list.locks } };
   for (const sheet of opened) list.locks[sheet.judge] = await fingerprint(sheet);
   if (await fingerprint(list) !== s.list) return 'the scores are not the ones the judges locked';
-  const same = canonical([list.entries, list.contest, Object.keys(list.locks).length, shut.length, list.sitOut ? judgedBy(list) : null])
-    === canonical([s.entries, s.contest, s.judges.length, s.unopened, s.judgedBy ?? null]);
+  const same = canonical([list.entries, list.contest, Object.keys(list.locks).length, shut.length, list.sitOut ? judgedBy(list) : null, list.scale?.per ?? 1, !!list.drop, !!list.tieBreak])
+    === canonical([s.entries, s.contest, s.judges.length, s.unopened, s.judgedBy ?? null, s.per ?? 1, !!s.drop, !!s.tieBreak]);
   if (!same) return 'the scores are not from this contest';
   const announced = { totals: s.totals, winner: s.winner, ...(s.order && { order: s.order }), ...(shut.length && { unopened: shut }) };
   const { outcome, reasoning } = await checkContest({ list, opened, announced }, s.list);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonical, checkContest, criteriaOk, decidedPlaces, decidedWinner, fingerprint, fullMarks, judgedBy, leaders, newSecret, picksOk, placesOf, totals, usualPicks } from './contest-check.mjs';
+import { canonical, checkContest, criteriaOk, decidedPlaces, decidedWinner, fingerprint, fullMarks, judgedBy, leaders, newSecret, picksOk, placesOf, surePlaces, tieKeys, totals, usualPicks } from './contest-check.mjs';
 
 const entries = ['Lemon', 'Carrot', 'Plum'];
 async function contest() {
@@ -435,4 +435,139 @@ test('with sitting out, places are named exactly when no shut sheet could change
     if (!sure.length) assert.ok(![0, 1, 2].some(e => holds(e, 0)), `too timid: ${sums} ${counts} ${shutFor}`);
   }
   assert.ok(named[0] && named[1] && named[3], `not every case was tried: ${named}`);
+});
+
+// ── Finer scores, dropping the ends, tie-breaks and comments ────────────────
+/** rows: each judge's marks, in entry order. */
+async function ruled(rows, rules, { shut = 0, edit } = {}) {
+  const names = ['Lemon', 'Carrot', 'Plum', 'Ginger'].slice(0, rows[0].length);
+  const sheets = rows.map((row, i) => ({ judge: `Ada ${i}`, scores: Object.fromEntries(names.map((e, j) => [e, row[j]])), secret: newSecret() }));
+  sheets.forEach((s, i) => edit?.(s, i));
+  const list = { contest: newSecret(), entries: names, ...rules, locks: Object.fromEntries(await Promise.all(sheets.map(async s => [s.judge, await fingerprint(s)]))) };
+  const opened = sheets.slice(0, rows.length - shut), gone = sheets.slice(rows.length - shut).map(s => s.judge), sums = totals(opened, names, rules.criteria, rules.drop);
+  const order = shut ? surePlaces(list, opened, gone) : placesOf(sums, rules.places ?? 1, undefined, tieKeys(list, opened));
+  const c = { list, opened, announced: { totals: sums, winner: order[0] ?? 0, ...(rules.places && { order }), ...(shut && { unopened: gone }) } };
+  return { c, check: async () => checkContest(c, await fingerprint(list)) };
+}
+
+test('half points: 7.5 is kept as 15 of 20, and nothing above the top or between steps is allowed', async () => {
+  const scale = { top: 20, per: 2 }, { c, check } = await ruled([[15, 14], [20, 13], [0, 9]], { scale });
+  assert.deepEqual(c.announced, { totals: [35, 36], winner: 1 });
+  assert.equal((await check()).outcome, 'Reproduced');
+  for (const bad of [21, 7.5, -1, '15']) assert.match((await (await ruled([[bad, 1], [1, 1], [1, 1]], { scale })).check()).reasoning, /not allowed/);
+  assert.equal(fullMarks({ scale }), 20);
+  assert.equal(fullMarks({ scale: { top: 100, per: 1 }, criteria }), 10000);
+  assert.equal((await (await ruled([[11, 1], [1, 1], [1, 1]], {})).check()).outcome, 'FailedToReproduce'); // still 0 to 10 without it
+});
+
+test('the highest and lowest are left out, and that can change who wins', async () => {
+  const rows = [[10, 8], [7, 8], [7, 8], [7, 7], [10, 0]]; // all marks: 41 to 31. Without the ends: 24 to 23.
+  const { c, check } = await ruled(rows, { drop: true });
+  assert.deepEqual(c.announced, { totals: [24, 23], winner: 0 });
+  assert.equal((await check()).outcome, 'Reproduced');
+  // One judge trying to sink Lemon cannot: with everything counted Carrot would win.
+  const sink = [[8, 7], [8, 7], [8, 7], [8, 8], [0, 10]];
+  assert.deepEqual((await ruled(sink, {})).c.announced, { totals: [32, 39], winner: 1 });
+  assert.deepEqual((await ruled(sink, { drop: true })).c.announced, { totals: [24, 22], winner: 0 });
+  c.announced = { totals: [41, 31], winner: 0 };
+  assert.match((await check()).reasoning, /announced totals/);
+});
+
+test('with the ends left out, certain places survive every pair of marks the shut sheets could hold', () => {
+  const names = ['a', 'b', 'c'], tried = [0, 0, 0, 0], full = 4, one = [];
+  for (let a = 0; a <= full; a++) for (let b = 0; b <= full; b++) for (let d = 0; d <= full; d++) one.push([a, b, d]);
+  const sheet = row => ({ scores: Object.fromEntries(names.map((e, i) => [e, row[i]])) }), list = { entries: names, drop: true, places: 3, scale: { top: full, per: 1 } };
+  for (let trial = 0; trial < 700; trial++) {
+    const shut = 1 + trial % 2, rows = Array.from({ length: 6 - shut }, () => names.map((_, i) => Math.round(Math.random() ** [0.1, 1, 6][i] * full))), opened = rows.map(sheet);
+    const sure = surePlaces(list, opened, Array(shut).fill('x'));
+    tried[sure.length]++;
+    for (const x of one) for (const y of shut === 2 ? one.filter((_, k) => (k + trial) % 9 === 0 || k === 0 || k === one.length - 1) : [null]) {
+      const end = totals([...opened, sheet(x), ...(y ? [sheet(y)] : [])], names, undefined, true);
+      sure.forEach((e, i) => { if (end.filter(t => t >= end[e]).length !== i + 1) assert.fail(`${JSON.stringify(rows)} + ${x} ${y}: ${sure} but ${end}`); });
+    }
+  }
+  assert.ok(tried[0] && tried[1] && tried[3], `not every case was tried: ${tried}`);
+});
+
+test('a decided contest with the ends left out is partial, and an undecided one names nobody', async () => {
+  const sure = await ruled([[9, 1], [9, 1], [9, 1], [9, 1], [9, 1]], { drop: true }, { shut: 1 });
+  assert.equal((await sure.check()).outcome, 'PartiallyReproduced');
+  const close = await ruled([[6, 6], [5, 6], [6, 5], [6, 5], [0, 10]], { drop: true }, { shut: 1 });
+  assert.deepEqual(surePlaces(close.c.list, close.c.opened, ['Ada 4']), []);
+  assert.match((await close.check()).reasoning, /could change the winner/);
+});
+
+test('countback: level on points, most top marks wins, and nobody may announce the other', async () => {
+  const rows = [[10, 9], [5, 7], [8, 7]], tieBreak = 'countback'; // 23 each; Lemon has the 10
+  const { c, check } = await ruled(rows, { tieBreak });
+  assert.deepEqual(c.announced, { totals: [23, 23], winner: 0 });
+  assert.equal((await check()).outcome, 'Reproduced');
+  c.announced.winner = 1;
+  assert.equal((await check()).outcome, 'FailedToReproduce');
+  // Without the rule, either may be announced.
+  const plain = await ruled(rows, {});
+  plain.c.announced.winner = 1;
+  assert.equal((await plain.check()).outcome, 'Reproduced');
+  // Same top mark: go on to the next one down. 10,6,4 beats 10,5,5.
+  assert.equal((await ruled([[10, 10], [5, 6], [5, 4]], { tieBreak })).c.announced.winner, 1);
+  // Exactly the same marks: a real tie, either way round.
+  const same = await ruled([[10, 5], [5, 10], [6, 6]], { tieBreak, places: 2 });
+  for (const order of [[0, 1], [1, 0]]) { same.c.announced = { ...same.c.announced, winner: order[0], order }; assert.equal((await same.check()).outcome, 'Reproduced'); }
+});
+
+test('countback works for picks too: most 1sts', async () => {
+  // Lemon: 3 + 1. Carrot: 2 + 2. Level on 4.
+  const { c, check } = await ruled([[3, 2, 1, 0], [1, 2, 0, 3], [0, 0, 2, 3]].map(r => r), { picks: [3, 2, 1], places: 3, tieBreak: 'countback' }, { edit: (s, i) => { if (i === 2) s.scores = { Lemon: 0, Carrot: 0, Plum: 3, Ginger: 2 }; } });
+  assert.equal((await check()).outcome, 'FailedToReproduce'); // that last ballot has only two picks
+  const ok = await ruled([[3, 2, 1, 0], [1, 2, 0, 3], [0, 1, 2, 3], [2, 1, 3, 0]], { picks: [3, 2, 1], places: 4, tieBreak: 'countback' });
+  assert.deepEqual(ok.c.announced.totals, [6, 6, 6, 6]);
+  assert.deepEqual(ok.c.announced.order, [3, 0, 2, 1]); // Ginger two 1sts; Lemon 3,2,1; Plum 3,2,1; Carrot none
+  assert.equal((await ok.check()).outcome, 'Reproduced');
+  assert.ok(c);
+});
+
+test('tie-break by criteria, in the order agreed', async () => {
+  const cs = [{ name: 'Taste', weight: 50 }, { name: 'Looks', weight: 50 }], rows = [[[9, 5], [5, 9]], [[8, 6], [6, 8]], [[7, 7], [7, 7]]];
+  for (const [tieBreak, winner] of [[[0], 0], [[1], 1], [[1, 0], 1]]) {
+    const { c, check } = await ruled(rows, { criteria: cs, tieBreak });
+    assert.deepEqual(c.announced.totals, [2100, 2100]);
+    assert.equal(c.announced.winner, winner);
+    assert.equal((await check()).outcome, 'Reproduced');
+    c.announced.winner = 1 - winner;
+    assert.equal((await check()).outcome, 'FailedToReproduce');
+  }
+});
+
+test('caught: any of these rules changed after locking', async () => {
+  const rows = [[10, 9], [5, 7], [8, 7], [1, 1], [1, 1]];
+  for (const [rules, change] of [[{ tieBreak: 'countback' }, l => { delete l.tieBreak; }], [{ drop: true }, l => { delete l.drop; }], [{}, l => { l.drop = true; }], [{ scale: { top: 20, per: 2 } }, l => { l.scale.per = 1; }], [{ notes: true }, l => { delete l.notes; }]]) {
+    const { c } = await ruled(rows, rules), was = await fingerprint(c.list);
+    change(c.list);
+    assert.match((await checkContest(c, was)).reasoning, /not the one that was locked/);
+  }
+});
+
+test('a comment is sealed with the scores, and only where the contest allows it', async () => {
+  const rows = [[9, 1], [9, 1], [9, 1]], say = notes => ({ edit: (s, i) => { if (!i) s.notes = notes; } });
+  const { c, check } = await ruled(rows, { notes: true }, say({ Lemon: 'Lovely crumb' })), r = await check();
+  assert.equal(r.outcome, 'Reproduced');
+  assert.doesNotMatch(JSON.stringify(r), /crumb/); // never on the permanent record
+  c.opened[0].notes.Lemon = 'Soggy';
+  assert.match((await check()).reasoning, /did not match what was locked/);
+  for (const [rules, notes] of [[{}, { Lemon: 'x' }], [{ notes: true }, { Nobody: 'x' }], [{ notes: true }, { Lemon: 5 }], [{ notes: true }, { Lemon: ' ' }], [{ notes: true }, { Lemon: 'x'.repeat(301) }], [{ notes: true }, 'x'], [{ notes: true }, null]]) {
+    assert.match((await (await ruled(rows, rules, say(notes))).check()).reasoning, /comment that is not allowed/, JSON.stringify([rules, notes])?.slice(0, 60));
+  }
+});
+
+test('settings of these rules that are not allowed', async () => {
+  const five = Array(5).fill([1, 1]), three = five.slice(2), marks = Array(3).fill([[1, 1, 1], [1, 1, 1]]);
+  const bad = [[five, { drop: false }], [five, { drop: 1 }], [three, { drop: true }], [five, { drop: true, sitOut: true, out: {} }], [five, { drop: true, picks: [1] }],
+    [three, { scale: { top: 0, per: 1 } }], [three, { scale: { top: 1001, per: 1 } }], [three, { scale: { top: 10, per: 3 } }], [three, { scale: { top: 5, per: 2 } }], [three, { scale: { top: 10 } }], [three, { scale: { top: 10, per: 1, x: 1 } }], [three, { scale: null }], [three, { scale: { top: 10, per: 1 }, picks: [1] }],
+    [three, { tieBreak: 'coin' }], [three, { tieBreak: [0] }], [three, { tieBreak: null }], [three, { tieBreak: 'countback', sitOut: true, out: {} }], [three, { notes: false }],
+    ...[[], [3], [0, 0], [-1], ['0'], [, 1], 'countback'].map(tieBreak => [marks, { criteria, tieBreak }])];
+  for (const [rows, rules] of bad) {
+    const { c } = await ruled(rows, {});
+    Object.assign(c.list, rules);
+    assert.match((await checkContest(c, await fingerprint(c.list))).reasoning, /not allowed/, JSON.stringify(rules));
+  }
 });

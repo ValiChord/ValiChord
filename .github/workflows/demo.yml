@@ -101,7 +101,7 @@ jobs:
           node-version: '20'
 
       - name: Record-helper tests (JavaScript)
-        run: node --test demo/test_record_helpers.mjs demo/test_contest_check.mjs judging-app/test_contest_notes.mjs judging-app/test_key_pieces.mjs judging-app/test_signed_result.mjs judging-app/test_share_link.mjs
+        run: node --test demo/test_record_helpers.mjs demo/test_contest_check.mjs judging-app/test_contest_notes.mjs judging-app/test_key_pieces.mjs judging-app/test_signed_result.mjs judging-app/test_share_link.mjs judging-app/test_contest_form.mjs
 
   # The pretend-phone games need four conductors and are run by hand
   # (judging-app/README.md). This only proves the module still compiles.

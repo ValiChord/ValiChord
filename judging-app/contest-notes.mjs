@@ -11,7 +11,7 @@
  *
  * No network code here, so every rule can be tested on its own.
  */
-import { canonical, decidedPlaces, fingerprint, fullMarks, judgedBy, newSecret, placesOf, rulesProblem, SAT_OUT, tooFew, totals } from '../demo/contest-check.mjs';
+import { canonical, fingerprint, judgedBy, newSecret, placesOf, rulesProblem, SAT_OUT, surePlaces, tieKeys, tooFew, totals } from '../demo/contest-check.mjs';
 import { isPiece, lockCopy, openCopy } from './key-pieces.mjs';
 
 /** Fewest and most judges the app allows. Ten is a choice, not a technical wall: see README. */
@@ -50,8 +50,8 @@ export function cardProblem(card) {
   return Array.isArray(card.entries) ? rulesProblem(card) : 'the list of entries is malformed';
 }
 
-/** The optional rules of a contest: weighted criteria, picks instead of scores, how many places are awarded, and whether judges may sit out. */
-export const rulesOf = x => Object.fromEntries(['criteria', 'picks', 'places', 'sitOut'].filter(k => Object.hasOwn(x, k)).map(k => [k, x[k]]));
+/** The optional rules of a contest. contest-check.mjs says what each one does. */
+export const rulesOf = x => Object.fromEntries(['criteria', 'picks', 'places', 'sitOut', 'scale', 'drop', 'tieBreak', 'notes'].filter(k => Object.hasOwn(x, k)).map(k => [k, x[k]]));
 
 /** Who sits out what, as each judge told this phone: { out: { name: [entries] } }, or nothing if the contest does not allow it. */
 export const sittingOut = g => (g.card.sitOut
@@ -208,14 +208,14 @@ export const passOnNotes = g => judgeKeys(g).filter(k => g.sheets[k]).map(k => (
 export function announceWithout(g) {
   const shut = g.card.judges.filter(j => !g.sheets[j.key]).map(j => j.name).sort();
   if (!shut.length || shut.length === g.card.judges.length) return null;
-  const sums = totals(judgeKeys(g).map(k => g.sheets[k]).filter(Boolean), g.card.entries, g.card.criteria), { places, sitOut } = g.card, list = asList(g);
-  const order = decidedPlaces(sums, sitOut ? judgedBy(list, shut) : shut.length, fullMarks(list), places, sitOut && judgedBy(list));
+  const { entries, criteria, drop, places } = g.card, opened = judgeKeys(g).map(k => g.sheets[k]).filter(Boolean);
+  const sums = totals(opened, entries, criteria, drop), order = surePlaces(asList(g), opened, shut);
   return order.length ? { totals: sums, winner: order[0], ...(places && { order }), unopened: shut } : null;
 }
 
-/** What the organiser announces once every sheet is open. */
-export function announceAll(sums, list) {
-  const { places } = list, order = placesOf(sums, places ?? 1, list.sitOut && judgedBy(list));
+/** What the organiser announces once every sheet is open. The sheets settle ties, if the contest has a rule for that. */
+export function announceAll(sums, list, sheets = []) {
+  const { places } = list, order = placesOf(sums, places ?? 1, list.sitOut && judgedBy(list), tieKeys(list, sheets));
   return { totals: sums, winner: order[0], ...(places && { order }) };
 }
 

@@ -33,6 +33,15 @@ A judge taps "I know this person" before scoring. **It is said openly, not seale
 
 **The catch:** when a harsh judge sits out, that entry's average goes up. In made-up contests with five judges, one judge sitting out one of five entries changed first place about 1 time in 16, and 1 in 10 when some judges were much harsher than others. With three judges it was up to 1 in 6. The app should say this when a judge sits out of a small panel.
 
+### Finer rules, added 29 December 2026
+
+All four are agreed on the card, locked before scoring, and checked by every phone.
+
+- **Finer scores.** Any top mark up to 1000, shown whole, in halves or in tenths. They are stored as whole numbers, so nothing is rounded.
+- **Leave out the highest and lowest mark** for each entry, as many sports do. One judge cannot then sink or save an entry alone. It needs five judges or more. For now it cannot be combined with picks or sitting out.
+- **A tie-break agreed beforehand.** With criteria: the most important one first, such as taste, then looks. Without: whoever has more top marks, then more of the next mark down. If that is level too, it is a real tie and the page says so.
+- **Comments,** up to 300 characters for each entry, sealed with the scores. They are never on the permanent record, and appear on the page only if the contest shares every score.
+
 ## 3. "Already decided", with both of these
 
 The rule stays the same: name a winner only if nothing on the shut sheets could change it. The phones already know who sat out, even for a shut sheet. The app tries the worst case for each rival, and if unsure, names no winner.
@@ -82,7 +91,35 @@ After checking, each judge's phone signs the result with its own key. The page c
 3. **Signing**, in the small module that passes notes between phones. ValiChord's own rules do not change.
 4. **The share page and printout.** Try the ten-judge QR code from real paper before promising it.
 
-**Later, if wanted:** dropping the highest and lowest score, a tie-break rule chosen beforehand, comments, a pass/fail first round.
+## Compared with other judging apps, 29 December 2026
+
+From what their own pages say. Their help pages could not all be opened, so "not stated" is not "cannot".
+
+| What people get elsewhere | Where | Ours |
+|---|---|---|
+| Weighted criteria | [LiveJudge](https://livejudge.com/), [Judgify](https://www.judgify.me/) | Done |
+| Half and tenth points, own ranges | LiveJudge, [Zealous](https://zealous.co), [Judge Score](https://apps.apple.com/us/app/id564625893) | Done |
+| Leaving out the highest and lowest | LiveJudge | Done |
+| Ties | LiveJudge and [CompetitionSuite](https://apps.apple.com/app/id765095616) point them out; no rule stated | Done, with a rule agreed first |
+| Comments from judges | LiveJudge, CompetitionSuite (spoken) | Done, typed |
+| Conflict of interest | Judgify | Done: sitting out |
+| Printed results | LiveJudge, [Crawly](https://apps.apple.com/us/app/crawly/id6774408634) | Done, with certificates |
+| Entrants' names hidden from judges | Judgify, Zealous | With the screens |
+| Several classes in one event | LiveJudge, Judgify, Crawly | With the screens: one contest for each class |
+| Rounds, with the best going through | LiveJudge, Judgify, Zealous, [Award Force](https://awardforce.com/features/) | With the screens: a new contest with the best few |
+| Results as a spreadsheet | LiveJudge | With the screens |
+| Blank paper scoresheets as a backup | LiveJudge | With the screens |
+| No internet needed | Crawly, on shared Wi-Fi | Not yet: its own step in the app plan |
+| Penalties and time limits | Crawly, Judge Score | Not planned. Judges can mark down |
+| Public vote | LiveJudge, Judgify, Zealous | Left out: nobody can check that each voter is one real person |
+| Adjusting for harsh judges | LiveJudge, [Evalato](https://evalato.com/blog/feature-spotlight-why-evalatos-score-normalization-matters) | Left out: a person with a pencil could not check it. Leaving out the ends is our answer |
+| Entry forms, payments, photo and video entries, hundreds of judges | Zealous, Judgify, Award Force | Left out: a different job, and it needs a server |
+
+**What none of those pages claims:** scores sealed so that not even the organiser can peek, every judge's phone checking the winner, and a result signed by those phones that anyone can check.
+
+**LiveJudge is the one to beat.** It is free for up to 10 contestants, so price will not win anyone over.
+
+**Later, if wanted:** a pass/fail first round, penalties.
 
 ## Not known yet
 

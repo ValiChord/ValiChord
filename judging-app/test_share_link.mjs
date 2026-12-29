@@ -1,7 +1,7 @@
 // Run: node --test judging-app/test_share_link.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fingerprint, judgedBy, newSecret, placesOf, totals } from '../demo/contest-check.mjs';
+import { fingerprint, judgedBy, newSecret, placesOf, tieKeys, totals } from '../demo/contest-check.mjs';
 import { cardProblem } from './contest-notes.mjs';
 import { resultStatement, toBase64 } from './signed-result.mjs';
 import { fromLink, readShared, shareable, toLink, toQrLink } from './share-link.mjs';
@@ -17,10 +17,10 @@ async function phone() {
 const phones = await Promise.all(Array.from({ length: 10 }, phone));
 
 /** A real contest, signed. `change` is what a cheat does to the announcement before the phones sign. */
-async function contest({ n = 3, rules = {}, score = (j, e) => (j * 3 + e * 2) % 6 + 4, entries = ['Lemon', 'Carrot', 'Plum', 'Ginger'], out, shut = [], change = {}, signers = n, look } = {}) {
-  const sheets = phones.slice(0, n).map((_, j) => ({ judge: `Judge ${j + 1}`, scores: Object.fromEntries(entries.map((e, k) => [e, score(j, k)])), secret: newSecret() }));
+async function contest({ n = 3, rules = {}, score = (j, e) => (j * 3 + e * 2) % 6 + 4, entries = ['Lemon', 'Carrot', 'Plum', 'Ginger'], out, shut = [], change = {}, signers = n, look, notes } = {}) {
+  const sheets = phones.slice(0, n).map((_, j) => ({ judge: `Judge ${j + 1}`, scores: Object.fromEntries(entries.map((e, k) => [e, score(j, k)])), secret: newSecret(), ...(notes && { notes: { [entries[j % entries.length]]: `${notes} ${j}` } }) }));
   const list = { contest: 'c1', entries, ...rules, ...(out && { out }), locks: Object.fromEntries(await Promise.all(sheets.map(async s => [s.judge, await fingerprint(s)]))) };
-  const opened = sheets.filter(s => !shut.includes(s.judge)), sums = totals(opened, entries, rules.criteria), order = placesOf(sums, rules.places ?? 1, rules.sitOut && judgedBy(list));
+  const opened = sheets.filter(s => !shut.includes(s.judge)), sums = totals(opened, entries, rules.criteria, rules.drop), order = placesOf(sums, rules.places ?? 1, rules.sitOut && judgedBy(list), tieKeys(list, opened));
   const said = { totals: sums, winner: order[0], ...(rules.places && { order }), ...(shut.length && { unopened: shut }), ...change };
   const statement = await resultStatement({ list, said, card: { cid: 'c1', title: 'Village bake off', judges: phones.slice(0, n).map(p => ({ key: p.agent })) } });
   const signatures = Object.fromEntries(await Promise.all(phones.slice(0, signers).map(async p => [p.agent, await p.sign(statement)])));
@@ -48,7 +48,13 @@ test('every way of judging survives the trip', async () => {
     { rules: { sitOut: true, places: 2 }, out: { 'Judge 1': ['Lemon'] }, score: (j, e) => (j === 0 && e === 0 ? 'out' : 9 - e) },
     { n: 5, shut: ['Judge 5'], score: (_, e) => (e ? 1 : 10) },
   ];
-  for (const c of cases) assert.equal((await round((await contest(c)).full)).problem, undefined, JSON.stringify(c.rules));
+  cases.push({ n: 5, rules: { drop: true, scale: { top: 20, per: 2 }, tieBreak: 'countback', notes: true, places: 2 }, notes: 'Good' });
+  for (const c of cases) {
+    const { full, short } = await contest(c);
+    assert.equal((await round(full)).problem, undefined, JSON.stringify(c.rules));
+    assert.deepEqual(await fromLink(await toQrLink(PAGE, full)), short);
+    assert.match(await toQrLink(PAGE, full), /#n=/);
+  }
 });
 
 test('changing one score, one total, the name or the winner is caught', async () => {
@@ -72,6 +78,20 @@ test('even if every phone signed, a wrong winner or wrong sums are refused', asy
 test('scores from another contest cannot be pinned to this one', async () => {
   const a = await contest(), b = await contest();
   assert.match((await round({ ...a.full, full: b.full.full })).problem, /not the ones/);
+});
+
+test('comments travel only with the scores, and how points are worked out is signed', async () => {
+  const { full, short } = await contest({ n: 5, rules: { drop: true, scale: { top: 20, per: 2 }, notes: true }, notes: 'Lovely crumb' });
+  assert.doesNotMatch(JSON.stringify(short), /crumb/);
+  assert.equal((await round(full)).scores.opened[0].notes.Lemon, 'Lovely crumb 0');
+  assert.deepEqual([short.statement.per, short.statement.drop], [2, true]);
+  for (const change of [{ per: 10 }, { per: undefined }, { drop: undefined }, { tieBreak: true }]) {
+    const x = structuredClone(full), y = structuredClone(short);
+    Object.assign(x.statement, change); Object.assign(y.statement, change);
+    assert.match((await round(x)).problem, /not from this contest/, JSON.stringify(change));
+    assert.equal((await round(y)).signatures.signed, 0);
+  }
+  for (const change of [{ per: 3 }, { per: '2' }, { drop: 1 }, { tieBreak: 'countback' }]) assert.ok((await round({ ...short, statement: { ...short.statement, ...change } })).problem);
 });
 
 test('a missing signature is counted, never hidden', async () => {
