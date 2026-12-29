@@ -12,6 +12,7 @@
  * No network code here, so every rule can be tested on its own.
  */
 import { canonical, fingerprint, judgedBy, newSecret, placesOf, rulesProblem, SAT_OUT, surePlaces, tieKeys, tooFew, topMark, totals } from '../demo/contest-check.mjs';
+import { nameProblem, tidyName } from './joining.mjs';
 import { isPiece, lockCopy, openCopy } from './key-pieces.mjs';
 
 /** Fewest and most judges the app allows. Ten is a choice, not a technical wall: see README. */
@@ -60,7 +61,8 @@ export function cardProblem(card) {
   const js = card?.judges;
   if (!Array.isArray(js) || !js.every(j => typeof j?.key === 'string' && typeof j?.name === 'string')) return 'the list of judges is malformed';
   if (js.length < MIN_JUDGES || js.length > MAX_JUDGES) return `a contest needs ${MIN_JUDGES} to ${MAX_JUDGES} judges`;
-  if (new Set(js.map(j => j.key)).size !== js.length || new Set(js.map(j => j.name)).size !== js.length) return 'a judge is listed twice';
+  if (new Set(js.map(j => j.key)).size !== js.length || new Set(js.map(j => tidyName(j.name).toLowerCase())).size !== js.length) return 'a judge is listed twice';
+  if (js.some(j => nameProblem(j.name))) return 'the name of a judge is not allowed';
   // Both are on the card, so every judge sees them before scoring, and phones shown different cards find out.
   if (Object.hasOwn(card, 'title') && !(typeof card.title === 'string' && card.title.trim() && card.title.length <= MAX_TITLE)) return 'the name of the contest is not allowed';
   if (Object.hasOwn(card, 'share') && card.share !== 'full') return 'the rule about sharing scores is not allowed';
@@ -98,7 +100,8 @@ const holdersOf = (g, key) => [...judgeKeys(g).filter(k => k !== key), g.organis
 export function hear(g, from, m) {
   switch (m?.t) {
     case 'roster':
-      if (!g.card) { g.card = m.card; g.organiser = from; }
+      // A phone that scanned a code knows its organiser, and believes nobody else.
+      if (!g.card && (g.organiser ?? from) === from) { g.card = m.card; g.organiser = from; }
       break;
     case 'lock':
       if (!g.locks[from]) { g.locks[from] = { f: m.f, card: m.card, copy: m.copy, marks: m.marks, ...(Array.isArray(m.out) && { out: m.out }) }; g.myPieces[from] = m.piece; }

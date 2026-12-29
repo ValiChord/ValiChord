@@ -7,6 +7,8 @@
  */
 import { MAX_CRITERIA, MAX_NOTE, SAT_OUT, topMark, usualPicks } from '../../demo/contest-check.mjs';
 import { placeName, pointsText, tieNote } from '../result-words.mjs';
+import { MAX_NAME, nameProblem, readCode, tidyName } from '../joining.mjs';
+import { qr } from '../qr.mjs';
 import { fromLink, readShared } from '../share-link.mjs';
 import { holds, newView, notYet, status, step, winners } from './contest-view.mjs';
 import { MAX_BANDS, MAX_LOOK_FOR, MAX_MEANING } from '../contest-notes.mjs';
@@ -133,11 +135,15 @@ function guideCards(c) {
 }
 function agree(c) {
   draw(() => [heading(c.title),
+    joined && organiser && el('section', { className: 'card', id: 'who' }, ...whoIsHere()),
+    c.judges && el('section', { className: 'card' }, el('h2', { textContent: `${c.judges.length} judges` }),
+      el('ul', {}, c.judges.map(j => el('li', { textContent: j.name === view.name ? `${j.name} (you)` : j.name }))),
+      soft('If somebody here should not be, do not start. Tell the organiser.')),
     el('section', { className: 'card' }, el('h2', { textContent: 'The rules' }), el('ul', {}, explain(c).map(t => el('li', { textContent: t })))),
     ...guideCards(c),
     el('section', { className: 'card' }, el('h2', { textContent: `${c.entries.length} entries` }), el('ul', {}, c.entries.map(t => el('li', { textContent: t })))),
     (!joined || organiser) && button('← Change the contest', () => setUp(true)),
-    joined && organiser ? bar(el('div', { id: 'who' }, ...whoIsHere(c)))
+    joined && organiser ? bar(el('div', { id: 'go' }, ...startButton(c)))
       : bar(button(joined ? 'I agree. Start scoring' : 'Try it as a judge', () => score(c), { className: 'main' }))].filter(Boolean), true);
   offered = c;
 }
@@ -209,10 +215,26 @@ function score(c) {
 // ── Joined to a pretend phone ───────────────────────────────────────────────
 let view = newView(organiser), offered = null, at = null, shared = null, sharedFrom = null, anotherOne = false;
 
-/** Under the rules, on the organiser's phone: who has joined, and the start button once there are enough. */
-function whoIsHere(c) {
+function qrPicture(text) {
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path'), rows = qr(text), n = rows.length + 8;
+  for (const [k, v] of Object.entries({ viewBox: `0 0 ${n} ${n}`, 'shape-rendering': 'crispEdges', role: 'img', 'aria-label': 'Code for judges to scan', class: 'qr' })) svg.setAttribute(k, v);
+  path.setAttribute('d', rows.flatMap((r, y) => r.flatMap((dark, x) => (dark ? [`M${x + 4} ${y + 4}h1v1h-1z`] : []))).join(''));
+  svg.append(path);
+  return svg;
+}
+/** On the organiser's phone: the code to scan, and who has joined. Drawn again as people arrive, so an open lid stays open. */
+let codeOpen = false;
+function whoIsHere() {
+  return [el('h2', { textContent: 'Judges' }), view.code ? el('div', {}, el('p', { textContent: 'Ask each judge to scan this.' }), qrPicture(view.code),
+    soft('Show it only to your judges: anybody who scans it can join.'),
+    el('details', { open: codeOpen, ontoggle: e => { codeOpen = e.target.open; } }, el('summary', { textContent: 'Somebody cannot scan?' }),
+      el('div', {}, soft('Send them this instead.'), el('textarea', { id: 'code', readOnly: true, rows: 4, value: view.code, ariaLabel: 'The code as text', onfocus: e => e.target.select() })))) : soft('Getting your code ready…'),
+  el('div', { role: 'status', style: 'margin-top:.8rem' }, el('b', { textContent: view.joined.length ? `${view.joined.length} joined` : 'Nobody has joined yet' })),
+  ...view.joined.map((name, i) => el('div', { className: 'row' }, el('span', { className: 'name', textContent: name }), button('✕', () => tellPhone({ takeOff: name }), { id: `off${i}`, ariaLabel: `Take ${name} off the list` })))];
+}
+function startButton(c) {
   const wait = notYet(view, c);
-  return [soft(view.joined.length ? `Joined: ${view.joined.join(', ')}.` : 'Nobody has joined yet.'), wait && view.joined.length > 0 && soft(wait),
+  return [wait && soft(wait),
     button('Start the contest', () => { anotherOne = false; tellPhone({ card: c }); }, { className: 'main', id: 'start', disabled: !!wait }),
     el('p', { id: 'trouble', role: 'alert', className: 'wrongText' })].filter(Boolean);
 }
@@ -225,10 +247,33 @@ async function tellPhone(x) {
   if ($('trouble')) $('trouble').textContent = 'That did not reach the phone. Try again.';
 }
 
+/** A judge's first screen: a name, and the organiser's code. */
+const entry = { name: '', code: '' };
+let byText = false;
+function joinScreen() {
+  entry.name ||= view.name ?? '';
+  const go = scan => {
+    const name = tidyName(entry.name), why = nameProblem(name) ?? (!scan && !readCode(entry.code) ? 'That is not a judging code. Check you have all of it.' : null);
+    $('trouble').textContent = why ?? '';
+    if (why) $(nameProblem(name) ? 'name' : 'code').focus();
+    else tellPhone({ join: { name, ...(scan ? { scan: true } : { code: entry.code }) } });
+  };
+  return [heading('Join a contest'),
+    el('section', { className: 'card' }, el('h2', {}, el('label', { htmlFor: 'name', textContent: 'Your name' })),
+      el('input', { type: 'text', id: 'name', maxLength: MAX_NAME, autocomplete: 'name', value: entry.name, oninput: e => { entry.name = e.target.value; } }),
+      soft('The other judges will see it. It may also be on the result.')),
+    el('section', { className: 'card' }, el('details', { open: byText, ontoggle: e => { byText = e.target.open; } }, el('summary', { textContent: 'Cannot scan?' }),
+      el('div', {}, el('label', { htmlFor: 'code', textContent: 'Paste the code the organiser sent you' }),
+        el('textarea', { id: 'code', rows: 4, value: entry.code, autocomplete: 'off', spellcheck: false, oninput: e => { entry.code = e.target.value; } }),
+        button('Join with this code', () => go(false), { id: 'paste' })))),
+    bar(el('p', { id: 'trouble', role: 'alert', className: 'wrongText', textContent: view.joinProblem ?? '' }),
+      button('Scan the organiser’s code', () => go(true), { className: 'main', id: 'scan' }), soft('Practice only: this pretends to be the camera.'))];
+}
+
 function howItGoes() {
   const s = status(view), done = view.stage === 'result' && holds(view), per = view.card?.scale?.per ?? 1;
   const order = done ? winners(view) : [];
-  return [heading(view.card?.title ?? (organiser ? 'Organiser' : `Judge ${PHONE}`)),
+  return [heading(view.card?.title ?? (organiser ? 'Organiser' : view.name ?? 'Judging')),
     done && el('section', { className: 'card' }, el('ol', { className: 'places' }, ...order.map((e, i) => el('li', {},
       el('span', { className: 'soft', textContent: view.card.places ? placeName(i) : 'Winner' }), ' ', el('b', { textContent: view.card.entries[e] }),
       !view.card.sitOut && el('span', { className: 'soft small', textContent: ` ${pointsText(view.said.totals[e] / per)} points` })))),
@@ -244,11 +289,19 @@ function howItGoes() {
 
 /** Shows the right screen. Never redraws a form somebody is filling in. */
 function place() {
-  const want = organiser && (anotherOne || !view.cid) ? 'set up' : view.stage === 'scoring' ? `score ${view.cid}` : 'status', fresh = want !== at;
+  const want = organiser && (anotherOne || !view.cid) ? 'set up' : view.stage === 'new' ? 'join' : view.stage === 'scoring' ? `score ${view.cid}` : 'status', fresh = want !== at;
   at = want;
   if (want === 'set up') {
     if (fresh) setUp(true);
-    else if ($('who') && offered) $('who').replaceChildren(...whoIsHere(offered));
+    else if ($('who') && offered) {
+      const id = document.activeElement?.id;
+      $('who').replaceChildren(...whoIsHere());
+      $('go').replaceChildren(...startButton(offered));
+      $(id)?.focus();
+    }
+  } else if (want === 'join') {
+    if (fresh) draw(joinScreen, true);
+    else { $('trouble').textContent = view.joinProblem ?? ''; $('scan').disabled = $('paste').disabled = false; }
   } else if (want === 'status') draw(howItGoes, fresh);
   else if (fresh) agree(view.card);
   if (view.sheetProblem && $('trouble')) $('trouble').textContent = view.sheetProblem;

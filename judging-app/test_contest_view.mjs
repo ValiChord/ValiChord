@@ -70,10 +70,31 @@ test('events about an older contest change nothing, and a new one starts clean',
   assert.equal(v.caught, null);
 });
 
+test('a judge joins, is refused, is taken off, and asks again', () => {
+  const v = newView(false);
+  assert.equal(v.stage, 'new');
+  assert.equal(step(v, { ev: 'joining', name: 'Ann' }).stage, 'joining');
+  step(v, { ev: 'join refused', why: 'Somebody called Ann has already joined.' });
+  assert.deepEqual([v.stage, v.joinProblem], ['new', 'Somebody called Ann has already joined.']);
+  step(step(v, { ev: 'joining', name: 'Ann B' }), { ev: 'joined', name: 'Ann B' });
+  assert.deepEqual([v.stage, v.name, v.joinProblem], ['ready', 'Ann B', null]);
+  step(v, { ev: 'taken off' });
+  assert.match(words(v), /not on the list \| The organiser took you off/);
+  assert.deepEqual(status(v).buttons.map(b => b.press), [{ again: true }]);
+  assert.match(words(step(v, { ev: 'joined', name: 'Ann B' })), /You have joined/);
+});
+
+test('being taken off, or a late refusal, does not hide a result', () => {
+  const v = judge({ ev: 'checks', ...said }, { ev: 'quick result', agreed: true, outcomes: all('Reproduced') });
+  step(step(v, { ev: 'taken off' }), { ev: 'join refused', why: 'The list is full.' });
+  assert.equal(v.stage, 'result');
+  assert.match(words(v), /All the judges’ phones agree \| The organiser took you off the list of judges\. The list is full\./);
+});
+
 test('too few judges to start is said in numbers', () => {
-  const v = play(true, { ev: 'sees judge', name: 'Judge 1' });
+  const v = play(true, { ev: 'judges', names: ['Judge 1'] });
   assert.match(notYet(v, card), /^3 judges are needed\. 1 has joined/);
-  for (const name of ['Judge 2', 'Judge 3']) step(v, { ev: 'sees judge', name });
+  step(v, { ev: 'judges', names: ['Judge 1', 'Judge 2', 'Judge 3'] });
   assert.equal(notYet(v, card), null);
   assert.match(notYet(v, { ...card, drop: true }), /^5 judges are needed/);
 });

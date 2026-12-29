@@ -21,18 +21,24 @@ import { REPO, ready, switchOn } from './phones.mjs';
 const PORT = 8093, JUDGES = Number(process.env.JUDGES ?? 3), PHONES = Array.from({ length: JUDGES + 1 }, (_, i) => `phone${i}.localhost:${PORT}`), HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`, ...PHONES];
 if (!ready || !process.argv[2]) { console.error('See the top of screens.mjs for what to give it.'); process.exit(2); }
 
+let code = null;
 const events = Array.from({ length: JUDGES + 1 }, () => []), watching = events.map(() => new Set());
 const send = (res, n, e) => res.write(`id: ${n}\ndata: ${JSON.stringify(e)}\n\n`);
-const { RUN, press, joinAll, end } = switchOn(process.argv[2], JUDGES, { screens: true, heard(e, i) {
+const { RUN, press, openRoom, end } = switchOn(process.argv[2], JUDGES, { screens: true, heard(e, i) {
+  if (e.ev === 'QR') code = e.code;
   // The result travels to the screen as the link people would share.
   if (e.ev === 'signed' && e.n) try { e = { ...e, link: `/judging-app/result.html${fs.readFileSync(`${RUN}/p${i}/link-${e.cid}.txt`, 'utf8').replace(/^[^#]*/, '')}` }; } catch { /* no link yet */ }
   const n = events[i].push(e) - 1;
   for (const res of watching[i]) send(res, n, e);
 } });
 
-/** What a screen may ask of its phone. The organiser's phone starts and finishes; a judge's hands in scores and taps. */
-const allowed = (i, x) => (i === 0 ? (x.card && typeof x.card === 'object' ? { cid: `c-${crypto.randomBytes(4).toString('hex')}`, card: x.card } : x.finishNow && x.cid ? { cid: x.cid, finishNow: 1 } : null)
-  : x.answers && typeof x.answers === 'object' && x.cid ? { cid: x.cid, answers: x.answers } : x.tap && x.cid ? { cid: x.cid, tap: 1 } : null);
+/**
+ * What a screen may ask of its phone. The organiser's phone starts, finishes and takes names off; a judge's joins,
+ * hands in scores and taps. `scan` is the pretend camera: this program reads the code off the organiser's screen.
+ */
+const joins = ({ join: j }) => ({ join: { code: j.scan ? code : String(j.code), name: String(j.name) } });
+const allowed = (i, x) => (i === 0 ? (typeof x.takeOff === 'string' ? { takeOff: x.takeOff } : x.card && typeof x.card === 'object' ? { cid: `c-${crypto.randomBytes(4).toString('hex')}`, card: x.card } : x.finishNow && x.cid ? { cid: x.cid, finishNow: 1 } : null)
+  : x.join && typeof x.join === 'object' && (code || !x.join.scan) ? joins(x) : x.again ? { again: 1 } : x.answers && typeof x.answers === 'object' && x.cid ? { cid: x.cid, answers: x.answers } : x.tap && x.cid ? { cid: x.cid, tap: 1 } : null);
 
 const wall = () => `<!DOCTYPE html><html lang="en"><meta charset="UTF-8"><title>Pretend phones</title>
 <style>body{margin:0;background:#39404d;color:#fff;font:16px Verdana,sans-serif}div{display:flex;gap:16px;padding:16px;overflow-x:auto}
@@ -74,5 +80,5 @@ http.createServer((req, res) => {
 }).listen(PORT, '127.0.0.1', () => console.log(`screens at http://${HOSTS[0]}/`));
 
 process.on('SIGINT', () => end(0));
-if (!await joinAll()) end(1);
+if (!await openRoom()) end(1);
 else if (process.env.TRICK) events.forEach((_, i) => press(i, { trick: process.env.TRICK }));

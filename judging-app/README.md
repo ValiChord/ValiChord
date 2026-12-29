@@ -13,6 +13,7 @@ Plan: [docs/JUDGING_APP_PLAN.md](../docs/JUDGING_APP_PLAN.md). The first screens
 | `offline.mjs` | Keeps the result page, never a result, on the reader's device after one visit, so it opens later codes with no internet. |
 | [`contest-check.mjs`](../demo/contest-check.mjs) | The rules every phone checks: criteria, picks, places, finer scores, leaving out the highest and lowest, tie-breaks, comments, sitting out. |
 | [`app/`](app/) | The app's screens. Set up a contest, what the judges agree to, one judge's scoresheet, and how the contest is going (`contest-view.mjs` holds that wording, `templates.mjs` the ready-made contests). To practise with no phones, when nothing leaves the page: `python -m http.server 8092` in the repository's main folder, then open http://localhost:8092/judging-app/app/. |
+| `joining.mjs` | The code judges scan, whose contests a phone believes, and which names are allowed. |
 | `pretend-phones/` | An organiser and three judges (or more), each with its own Holochain, playing whole contests. Also plays the cheats. `room.mjs` plays set games; `screens.mjs` puts the app's screens on the phones, side by side, for a person to tap; `phones.mjs` switches them on for both. |
 
 ## Two results, and which one counts
@@ -25,7 +26,7 @@ The record is what counts. The app must show the quick result as "all judges' ph
 ## Running it
 
 ```
-node --test judging-app/test_contest_notes.mjs judging-app/test_key_pieces.mjs judging-app/test_signed_result.mjs judging-app/test_share_link.mjs judging-app/test_contest_form.mjs judging-app/test_contest_view.mjs
+node --test judging-app/test_contest_notes.mjs judging-app/test_key_pieces.mjs judging-app/test_signed_result.mjs judging-app/test_share_link.mjs judging-app/test_contest_form.mjs judging-app/test_contest_view.mjs judging-app/test_joining.mjs
 python -m http.server 8765 --bind 127.0.0.1   # then open http://127.0.0.1:8765/judging-app/result.html
 cd judging-app/courier && cargo build --release --target wasm32-unknown-unknown
 node judging-app/pretend-phones/room.mjs <new folder> honest "wrong winner" "two answers"
@@ -46,6 +47,8 @@ The last two lines need three settings, listed at the top of `phones.mjs`. Joini
 - After five seconds of silence a phone says who it is waiting for, by name. It cannot know why: a dead phone and a sleeping one look the same, so the app must not guess.
 - "Still here" notes are sent once and never pile up. With ten judges, retrying them froze a slow phone. A phone that is waiting asks the others directly, and they repeat what they already said, so one that has finished is not taken for a dead one.
 - One call per phone: a dead phone must not hold up the others (`tell` in `phone.mjs`).
+- Anybody who gets the joining code can join the group. The organiser sees every name and can take one off, and every judge sees the whole list before scoring. A name is only what somebody typed.
+- The pretend phones have no camera: "Scan" reads the organiser's code for them.
 - A signature proves that a phone's key approved exactly this result. It does not prove who held the phone, or that the contest was real.
 - What the scores mean and what to look for are on the card every judge agrees to, but not in the signed or shared result.
 - The ready-made contests are our own suggestions, not any society's official rules.
