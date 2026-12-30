@@ -29,6 +29,8 @@ export async function resultStatement(g) {
     ...(list.sitOut && { judgedBy: judgedBy(list) }),
     // How to read the points: shown divided by `per`, highest and lowest left out, ties settled by an agreed rule.
     ...(list.scale?.per > 1 && { per: list.scale.per }), ...(list.drop && { drop: true }), ...(list.tieBreak && { tieBreak: true }),
+    // How many judges the contest went on without. A number, not names. Phones only score in such a contest if they agreed to it.
+    ...(card.instead && { without: card.instead.left.length }),
     unopened: said.unopened?.length ?? 0, judges: card.judges.map(j => j.key),
   };
 }

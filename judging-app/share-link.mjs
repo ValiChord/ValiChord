@@ -52,7 +52,7 @@ export async function toLink(page, shared) {
 //   1, number of judges, fingerprint (32), then for each judge: key (36), signed? (1), signature (64), then the words, squeezed.
 const HEAD = [0x84, 0x20, 0x24], WORDS = ['contest', 'title', 'entries', 'totals', 'winner', 'order', 'judgedBy', 'unopened'];
 // Later additions go here, by name, so that codes already printed still read.
-const EXTRAS = ['per', 'drop', 'tieBreak'];
+const EXTRAS = ['per', 'drop', 'tieBreak', 'without'];
 
 async function toBytes({ statement: s, signatures, look }) {
   const judges = s.judges.flatMap(k => [...fromBase64(k.slice(1)).slice(3), ...(signatures[k] ? [1, ...fromBase64(signatures[k])] : [0])]);
@@ -122,6 +122,7 @@ function statementProblem(s) {
     && text(s.contest, 200) && (s.title === undefined || text(s.title, 80)) && typeof s.list === 'string'
     && [s.totals, ...(s.judgedBy === undefined ? [] : [s.judgedBy])].every(a => Array.isArray(a) && a.length === n && Array.from(a).every(count))
     && [undefined, 2, 10].includes(s.per) && [s.drop, s.tieBreak].every(x => x === undefined || x === true)
+    && (s.without === undefined || (count(s.without) && s.without > 0 && s.without <= 20))
     && (s.judgedBy ?? []).every(c => c > 0) && count(s.unopened) && Array.isArray(s.judges) && s.unopened < s.judges.length
     && (s.order === undefined || (Array.isArray(s.order) && s.order.length > 0 && s.order.length <= n && new Set(s.order).size === s.order.length));
   if (!readable) return 'this is not a judging result, or it is damaged';

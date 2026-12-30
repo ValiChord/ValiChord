@@ -17,12 +17,12 @@ async function phone() {
 const phones = await Promise.all(Array.from({ length: 10 }, phone));
 
 /** A real contest, signed. `change` is what a cheat does to the announcement before the phones sign. */
-async function contest({ n = 3, rules = {}, score = (j, e) => (j * 3 + e * 2) % 6 + 4, entries = ['Lemon', 'Carrot', 'Plum', 'Ginger'], out, shut = [], change = {}, signers = n, look, notes } = {}) {
+async function contest({ n = 3, rules = {}, score = (j, e) => (j * 3 + e * 2) % 6 + 4, entries = ['Lemon', 'Carrot', 'Plum', 'Ginger'], out, shut = [], change = {}, signers = n, look, notes, instead } = {}) {
   const sheets = phones.slice(0, n).map((_, j) => ({ judge: `Judge ${j + 1}`, scores: Object.fromEntries(entries.map((e, k) => [e, score(j, k)])), secret: newSecret(), ...(notes && { notes: { [entries[j % entries.length]]: `${notes} ${j}` } }) }));
   const list = { contest: 'c1', entries, ...rules, ...(out && { out }), locks: Object.fromEntries(await Promise.all(sheets.map(async s => [s.judge, await fingerprint(s)]))) };
   const opened = sheets.filter(s => !shut.includes(s.judge)), sums = totals(opened, entries, rules.criteria, rules.drop), order = placesOf(sums, rules.places ?? 1, rules.sitOut && judgedBy(list), tieKeys(list, opened));
   const said = { totals: sums, winner: order[0], ...(rules.places && { order }), ...(shut.length && { unopened: shut }), ...change };
-  const statement = await resultStatement({ list, said, card: { cid: 'c1', title: 'Village bake off', judges: phones.slice(0, n).map(p => ({ key: p.agent })) } });
+  const statement = await resultStatement({ list, said, card: { cid: 'c1', title: 'Village bake off', ...(instead && { instead }), judges: phones.slice(0, n).map(p => ({ key: p.agent })) } });
   const signatures = Object.fromEntries(await Promise.all(phones.slice(0, signers).map(async p => [p.agent, await p.sign(statement)])));
   return { short: await shareable({ statement, signatures }, undefined, look), full: await shareable({ statement, signatures }, { list, opened }, look) };
 }
@@ -92,6 +92,21 @@ test('comments travel only with the scores, and how points are worked out is sig
     assert.equal((await round(y)).signatures.signed, 0);
   }
   for (const change of [{ per: 3 }, { per: '2' }, { drop: 1 }, { tieBreak: 'countback' }]) assert.ok((await round({ ...short, statement: { ...short.statement, ...change } })).problem);
+});
+
+test('a judge the contest went on without is shown in every form, and cannot be hidden', async () => {
+  const { short, full } = await contest({ n: 4, instead: { cid: 'c0', left: ['Bob'] } });
+  for (const x of [short, full, await fromLink(await toQrLink(PAGE, full))]) {
+    const view = await round(x);
+    assert.equal(view.signatures.signed, 4);
+    assert.match(panel(view).lines.join(' '), /went on without 1 judge\. No locked scores from that judge/);
+    assert.doesNotMatch(JSON.stringify(view), /Bob/);
+  }
+  assert.match(await toQrLink(PAGE, short), /#n=/);
+  const { without, ...hidden } = short.statement;
+  assert.equal((await round({ ...short, statement: hidden })).signatures.signed, 0);
+  assert.doesNotMatch(panel(await round((await contest()).short)).lines.join(' '), /went on without/);
+  for (const bad of [0, -1, 1.5, '1', 21, null, true]) assert.ok((await round({ ...short, statement: { ...short.statement, without: bad } })).problem, String(bad));
 });
 
 test('a missing signature is counted, never hidden', async () => {

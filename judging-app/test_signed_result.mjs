@@ -46,6 +46,19 @@ test('changing anything at all breaks every signature', async () => {
   assert.deepEqual((await checkSigned({ ...file, statement: { ...file.statement, extra: 1 } })).signed, []);
 });
 
+test('the result says how many judges it went on without, by number and never by name', async () => {
+  const g = contest();
+  assert.ok(!('without' in await resultStatement(g)));
+  g.card = { ...g.card, instead: { cid: 'b', left: ['Secret Name 8', 'Secret Name 9'] } };
+  const statement = await resultStatement(g), f = await fingerprint(statement);
+  assert.equal(statement.without, 2);
+  assert.doesNotMatch(JSON.stringify(statement), /Secret/);
+  const signatures = Object.fromEntries(await Promise.all(phones.map(async p => [p.agent, await p.sign(f)])));
+  assert.equal((await checkSigned({ statement, signatures })).signed.length, 3);
+  const { without, ...hidden } = statement;
+  for (const s of [hidden, { ...statement, without: 1 }]) assert.deepEqual((await checkSigned({ statement: s, signatures })).signed, []);
+});
+
 test('a missing signature shows, and dropping the judge does not hide it', async () => {
   const file = await signedContest(phones.slice(0, 2));
   const r = await checkSigned(file);

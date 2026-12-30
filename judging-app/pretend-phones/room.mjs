@@ -54,6 +54,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { checkSigned } from '../signed-result.mjs';
+import { fromLink, toQrLink } from '../share-link.mjs';
 import { ready, switchOn } from './phones.mjs';
 
 const [runArg, ...games] = process.argv.slice(2);
@@ -85,7 +86,9 @@ else {
   const wentOn = s => s.moved && s.leftOut === 1 && s.results === JUDGES && s.quick === JUDGES && s.same && !s.caught && !s.refused && !s.faults
     && s.records.every(r => r.outcome === 'Reproduced' && r.checkers === JUDGES - 1 && r.asked === JUDGES - 1) && s.outcomes.every(o => o === 'Reproduced')
     && s.checks.length === JUDGES - 1 && s.checks.every(c => String(c.totals) === String(s.fewer))
-    && s.signed.length === JUDGES && s.signed.every(e => e.n === JUDGES - 1 && e.of === JUDGES - 1 && !e.bad.length);
+    && s.signed.length === JUDGES && s.signed.every(e => e.n === JUDGES - 1 && e.of === JUDGES - 1 && !e.bad.length)
+    // The saved file and the QR link both say that one judge is missing. The judge left out has neither.
+    && s.without.every((w, i) => w === (i === JUDGES ? null : 1));
   const lateShown = (s, outcome, agrees) => finished(s, ALL) && s.late.length === ALL && s.late.every(l => l.name === LAST && l.outcome === outcome && l.agrees === agrees);
   // Every phone still there ends up showing the same count, and its saved file passes with no network at all.
   const signedBy = (s, n, phonesLeft = ALL, bad = []) => s.signed.length === phonesLeft && s.signed.every(e => e.n === n && e.of === JUDGES && String(e.bad) === String(bad)
@@ -202,7 +205,12 @@ else {
     const files = phones.map((_, i) => { try { return fs.readFileSync(`${RUN}/p${i}/result-${cid}.json`, 'utf8'); } catch { return null; } }).filter(Boolean);
     const signedFiles = await Promise.all(phones.map(async (_, i) => { try { return await checkSigned(JSON.parse(fs.readFileSync(`${RUN}/p${i}/signed-${cid}.json`, 'utf8'))); } catch { return null; } }));
     if (/^hides/.test(game)) cid = first;
-    const s = { moved: cid !== first, leftOut: seen.filter(e => e.cid === first && e.ev === 'left out').length, fewer: fullTotals(cid, false, JUDGES - 1), signedFiles: signedFiles.filter(Boolean), signed: [...new Map(of('signed').filter(stillOn).map(e => [e.who, e])).values()], opened: of('checks').length + of('announces').length, full: fullTotals(cid, /weights/.test(game)), decided: of('already decided').length, certain: of('already decided').map(e => `${e.certain} of ${e.places}`)[0], checks: of('checks'), noResult: of('NO RESULT'), quick: of('quick result').length, results: files.length, same: new Set(files).size === 1, caught: of('CAUGHT').length, why: of('CAUGHT').map(e => e.why),
+    // What a reader of each phone's QR code is told, or null unless the file says the same.
+    const without = await Promise.all(phones.map(async (_, i) => { try {
+      const file = JSON.parse(fs.readFileSync(`${RUN}/p${i}/signed-${cid}.json`, 'utf8')), read = await fromLink(await toQrLink('https://example.org/', file));
+      return read.statement.without === file.statement.without ? read.statement.without ?? 0 : null;
+    } catch { return null; } }));
+    const s = { without, moved: cid !== first, leftOut: seen.filter(e => e.cid === first && e.ev === 'left out').length, fewer: fullTotals(cid, false, JUDGES - 1), signedFiles: signedFiles.filter(Boolean), signed: [...new Map(of('signed').filter(stillOn).map(e => [e.who, e])).values()], opened: of('checks').length + of('announces').length, full: fullTotals(cid, /weights/.test(game)), decided: of('already decided').length, certain: of('already decided').map(e => `${e.certain} of ${e.places}`)[0], checks: of('checks'), noResult: of('NO RESULT'), quick: of('quick result').length, results: files.length, same: new Set(files).size === 1, caught: of('CAUGHT').length, why: of('CAUGHT').map(e => e.why),
       quicks: [...new Map(seen.filter(e => e.cid === cid && stillOn(e) && /^quick result( changed)?$/.test(e.ev)).map(e => [e.who, e])).values()], records: of('has the record'), late: of('late check').filter(stillOn), taps: of('taps finish'), buttons: of('button').length, faults: of('FAULT').length,
       comments: of('checks').filter(e => e.comments === JUDGES).length, refused: of('REFUSED').length, incomplete: of('quick result INCOMPLETE').length, waiting: of('waiting for').map(e => e.names.join('+')), missed: of('could not reach').map(e => e.n), outcomes: of('quick result').flatMap(e => e.outcomes) };
     const ok = expected[game]?.(s) && !(of('FAULT').length && !(silent || dying || game === 'two stories'));
