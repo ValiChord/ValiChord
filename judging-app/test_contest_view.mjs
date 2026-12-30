@@ -98,3 +98,36 @@ test('too few judges to start is said in numbers', () => {
   assert.equal(notYet(v, card), null);
   assert.match(notYet(v, { ...card, drop: true }), /^5 judges are needed/);
 });
+
+const five = { ...card, judges: [...card.judges, { name: 'Ann', key: 'k4' }, { name: 'Bob', key: 'k5' }] };
+const smaller = { ...five, judges: five.judges.slice(0, 4), instead: { cid: 'a', left: ['Bob'] } };
+test('the organiser can carry on without a judge who has not locked', () => {
+  const v = play(true, { ev: 'starts contest', card: five }, { ev: 'locks', names: ['Judge 1', 'Judge 2', 'Judge 3'], of: 5 });
+  assert.deepEqual(status(v).lid.buttons.map(b => b.press.leaveOut), [['Ann'], ['Bob']]);
+  step(v, { cid: 'a', ev: 'leaving', names: ['Bob'] });
+  assert.match(words(v), /carry on without Bob…/);
+  assert.deepEqual(status(v).buttons.map(b => b.press.leaveOut), [[]]);
+  assert.deepEqual(status(v).lid.buttons.map(b => b.press.leaveOut), [['Bob', 'Ann']]);
+  step(v, { cid: 'a', ev: 'leaving', names: [], why: 'Bob locked after all' });
+  assert.match(words(v), /Not possible: Bob locked after all\./);
+  step(v, { cid: 'b', ev: 'starts contest', card: smaller });
+  assert.match(words(v), /is going on without Bob, who had not locked/);
+  for (const e of [{ ev: 'locks', names: smaller.judges.map(j => j.name) }, { ev: 'announces', said }, { ev: 'quick result', agreed: true, outcomes: all('Reproduced') }]) step(v, { cid: 'b', ...e });
+  assert.match(words(v), /went on without Bob/);
+});
+
+test('with three judges nobody can be left out, and a judge has no such button', () => {
+  const three = play(true, { ev: 'starts contest', card });
+  assert.deepEqual(status(three).lid.buttons, []);
+  assert.match(status(three).lid.text, /needs 3 judges/);
+  assert.equal(status(play(false, { ev: 'card', card: five }, { ev: 'sheet taken' })).lid, undefined);
+});
+
+test('a judge still scoring keeps the same sheet; one who has locked stays locked; the one left out is told', () => {
+  const scoring = step(play(false, { ev: 'card', card: five }), { cid: 'b', ev: 'card', card: smaller });
+  assert.deepEqual([scoring.stage, scoring.sheet, scoring.cid], ['scoring', 'a', 'b']);
+  assert.equal(step(scoring, { cid: 'c', ev: 'card', card }).sheet, 'c'); // a new contest is a new sheet
+  assert.equal(step(play(false, { ev: 'card', card: five }, { ev: 'sheet taken' }), { cid: 'b', ev: 'card', card: smaller }).stage, 'locked');
+  assert.match(words(play(false, { ev: 'card', card: five }, { ev: 'left out' })), /went on without you \| .*were not locked in\. Nobody has seen them/);
+  assert.match(words(play(false, { ev: 'card', card: five }, { ev: 'sheet taken' }, { ev: 'left out', locked: true })), /although this phone had locked them/);
+});
