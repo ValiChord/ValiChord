@@ -7,6 +7,10 @@
  * JUDGES=5 changes the number of judges (default 3). Settings: see phones.mjs.
  * TRICK="seals and stops, finish" makes somebody misbehave: any game at the top of room.mjs.
  * Each screen gets only its own phone's events and can press only its own buttons.
+ *
+ * Every phone has its own address, phone1.localhost and so on. Browsers allow six
+ * open connections to one address, and each screen holds one for its events, so
+ * sharing an address froze the page with five judges, or when opened twice.
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -14,7 +18,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { REPO, ready, switchOn } from './phones.mjs';
 
-const PORT = 8093, JUDGES = Number(process.env.JUDGES ?? 3), HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
+const PORT = 8093, JUDGES = Number(process.env.JUDGES ?? 3), PHONES = Array.from({ length: JUDGES + 1 }, (_, i) => `phone${i}.localhost:${PORT}`), HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`, ...PHONES];
 if (!ready || !process.argv[2]) { console.error('See the top of screens.mjs for what to give it.'); process.exit(2); }
 
 const events = Array.from({ length: JUDGES + 1 }, () => []), watching = events.map(() => new Set());
@@ -33,15 +37,15 @@ const allowed = (i, x) => (i === 0 ? (x.card && typeof x.card === 'object' ? { c
 const wall = () => `<!DOCTYPE html><html lang="en"><meta charset="UTF-8"><title>Pretend phones</title>
 <style>body{margin:0;background:#39404d;color:#fff;font:16px Verdana,sans-serif}div{display:flex;gap:16px;padding:16px;overflow-x:auto}
 figure{margin:0;flex:none}figcaption{padding:0 0 8px;text-align:center}iframe{width:375px;height:calc(100vh - 90px);min-height:480px;border:0;border-radius:18px;background:#eef1f5}</style>
-<div>${events.map((_, i) => `<figure><figcaption>${i ? `Judge ${i}` : 'Organiser'}</figcaption><iframe title="${i ? `Judge ${i}` : 'Organiser'}" src="/judging-app/app/?phone=${i}"></iframe></figure>`).join('')}</div>`;
+<div>${events.map((_, i) => `<figure><figcaption>${i ? `Judge ${i}` : 'Organiser'}</figcaption><iframe title="${i ? `Judge ${i}` : 'Organiser'}" src="http://${PHONES[i]}/judging-app/app/?phone=${i}"></iframe></figure>`).join('')}</div>`;
 const TYPES = { '.mjs': 'text/javascript', '.html': 'text/html' };
 
 http.createServer((req, res) => {
   const no = (code, text) => { res.writeHead(code, { 'Content-Type': 'text/plain' }); res.end(text); };
-  // Other websites open in the same browser must not be able to reach the phones.
-  if (!HOSTS.includes(req.headers.host) || (req.headers.origin && !HOSTS.some(h => req.headers.origin === `http://${h}`))) return no(403, 'not from here');
+  // Other websites open in the same browser must not be able to reach the phones, nor one phone's screen another phone.
+  if (!HOSTS.includes(req.headers.host) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) return no(403, 'not from here');
   const url = new URL(req.url, `http://${HOSTS[0]}`), [, i, what] = url.pathname.match(/^\/phone\/(\d{1,2})\/(events|press)$/) ?? [];
-  if (what && !events[i]) return no(404, 'no such phone');
+  if (what && (!events[i] || (PHONES.includes(req.headers.host) && req.headers.host !== PHONES[i]))) return no(404, 'no such phone');
   if (what === 'events' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
     const from = Number(req.headers['last-event-id'] ?? -1) + 1;
