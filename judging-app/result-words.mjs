@@ -27,6 +27,7 @@ export function panel({ statement: s, signatures: c, scores, look }) {
   if (!c) lines.push('That does not mean it is unsigned. Try a newer browser.');
   if (c?.bad) lines.push(`${c.bad} signature${c.bad === 1 ? ' does' : 's do'} not match. Either something here was changed, or ${c.bad === 1 ? 'that phone' : 'those phones'} signed something else.`);
   if (c?.missing) lines.push(`${c.missing} ha${c.missing === 1 ? 's' : 've'} not signed. A phone may have been off, or may not agree.`);
+  if (s.without) lines.push(`The contest went on without ${s.without} judge${s.without === 1 ? '' : 's'}. No locked scores from ${s.without === 1 ? 'that judge' : 'them'} had reached the other judges’ phones, which agreed to carry on before any score was opened.`);
   if (s.unopened) lines.push(`${s.unopened} scoresheet${s.unopened === 1 ? ' was' : 's were'} never opened. No score on ${s.unopened === 1 ? 'it' : 'them'} could change the place${s.order ? 's' : ''} named here.`);
   lines.push(scores ? 'This page added up every score again, on this device, and the result is right.' : 'This short version has no single scores, so this page cannot add them up again.');
   if (c?.signed) lines.push('A signature shows which phones approved this result, not who was holding them.');
