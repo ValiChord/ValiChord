@@ -4,6 +4,7 @@
  * Started by phones.mjs. With SCREENS=1 a person fills in the scoresheet; otherwise this phone makes one up.
  */
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -179,6 +180,10 @@ async function goOnline(secret) {
   }
 }
 
+/** A contest this phone has left: its new number, or null if this judge was left out. What was waiting in it stops with MOVED. */
+const movedTo = new Map(), MOVED = new Error('this contest goes on elsewhere');
+const latest = cid => { while (movedTo.get(cid)) cid = movedTo.get(cid); return cid; };
+const needHere = async (cid, f, ...rest) => { const x = await need(async () => movedTo.has(cid) || f(), ...rest); if (movedTo.has(cid)) throw MOVED; return x; };
 const contests = new Map(), heardAt = {}, waitingSince = {}, answered = {};
 /** Contests in which this phone plays one that stopped. */
 const gone = new Set();
@@ -204,6 +209,10 @@ function heard(from, m) {
     const g = contest(m.cid), isNew = m.t === 'roster' && !g.card;
     N.hear(g, from, m);
     if (m.t === 'lock' || isNew) sayLocks(m.cid, g);
+    if (m.t === 'leave out' && role !== 'researcher') { const answer = N.leaveAnswer(g, myKey); if (answer) nudge([from], answer); }
+    if (m.t === 'left out' && from === g.organiser && g.card && !movedTo.has(m.cid)) { movedTo.set(m.cid, null); say('left out', { cid: m.cid, locked: !!g.locks[myKey] }); }
+    // Somebody locked too late, and may not know the others have gone on.
+    if (m.t === 'lock' && role === 'researcher' && movedTo.has(m.cid) && g.leaving.keys.includes(from)) nudge([from], { t: 'left out', cid: m.cid });
     if (m.t === 'pass on' && !goesQuiet(g)) passOn(m.cid, g);
     (heardAt[m.cid] ??= {})[from] = Date.now();
     if (m.t === 'ask' && !muted && !gone.has(m.cid) && N.inContest(g, from) && !(Date.now() - answered[m.cid + from] < 2000)) {
@@ -212,7 +221,7 @@ function heard(from, m) {
     }
     if (isNew && role !== 'researcher') {
       const stop = watchForSilence(m.cid, g);
-      judge(m.cid, g).catch(e => say('FAULT', { cid: m.cid, e: e.message })).finally(stop);
+      judge(m.cid, g).catch(e => e !== MOVED && say('FAULT', { cid: m.cid, e: e.message })).finally(stop);
     }
   }
   wake();
@@ -468,18 +477,64 @@ function tooFewLeft(cid, g) {
 }
 
 async function organise(cid, entries, rules, { title, share, guide } = { title: 'Pretend village show', share: 'full' }) {
-  const { criteria } = rules;
   const g = contest(cid);
   g.organiser = myKey;
   g.card = { cid, title, ...(share && { share }), ...(guide && { guide }), entries, ...rules, judges: [...roster].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) };
-  const keys = g.card.judges.map(j => j.key), problem = N.cardProblem(g.card);
+  const problem = N.cardProblem(g.card);
   if (problem) { say('REFUSED', { cid, why: problem }); return; }
-  say('starts contest', { cid, trick, ...(SCREENS && { card: g.card }) });
+  await conduct(cid, g);
+}
+
+/** The organiser presses "carry on without", or changes their mind (nobody). */
+function leaveOut(cid, names) {
+  const g = contests.get(cid);
+  if (!g?.card || movedTo.has(cid) || g.holding[myKey]) return;
+  const keys = g.card.judges.filter(j => names.includes(j.name)).map(j => j.key), why = keys.length ? N.leaveProblem(g, keys) : null;
+  if (why) { say('cannot leave out', { cid, why }); return; }
+  if (keys.length || g.leaving?.keys.length) askToLeave(cid, g, keys);
+}
+function askToLeave(cid, g, keys, why) {
+  const m = { t: 'leave out', cid, n: (g.leaving?.n ?? 0) + 1, keys };
+  N.hear(g, myKey, m);
+  say('leaving', { cid, names: g.card.judges.filter(j => keys.includes(j.key)).map(j => j.name), ...(why && { why }) });
+  tell(g.card.judges.map(j => j.key), m);
+  wake();
+}
+/** Has everybody agreed to carry on without somebody? Asks again meanwhile, and takes it back if that judge has locked after all. */
+let askedAt = 0;
+function canMove(cid, g) {
+  const cheat = /^hides a lock/.test(trick);
+  // This organiser has everybody's lock, and tries to be rid of the last judge anyway.
+  if (cheat && !g.leaving && g.card.judges.every(j => g.locks[j.key])) askToLeave(cid, g, [g.card.judges.at(-1).key]);
+  if (!g.leaving?.keys.length) return false;
+  const why = N.mustWait(g);
+  if (cheat) return Object.keys(g.objects).length >= g.card.judges.length - 1;
+  if (why) { askToLeave(cid, g, [], why); return false; }
+  const waiting = N.stillToAgree(g);
+  if (!waiting.length) return true;
+  if (Date.now() - askedAt > 2000) { askedAt = Date.now(); nudge(g.card.judges.filter(j => waiting.includes(j.name)).map(j => j.key), { t: 'leave out', cid, ...g.leaving }); }
+  return false;
+}
+
+/** Runs a contest whose card is ready, from asking for scores to the saved record. */
+async function conduct(cid, g) {
+  const { entries } = g.card, rules = N.rulesOf(g.card), { criteria } = rules, keys = g.card.judges.map(j => j.key);
+  say('starts contest', { cid, trick, ...(g.card.instead && { instead: g.card.instead }), ...(SCREENS && { card: g.card }) });
   sayLocks(cid, g);
   const stop = watchForSilence(cid, g);
   setTimeout(stop, SCORING_MS + 60000);
   tell(keys, { t: 'roster', cid, card: g.card });
-  const held = await need(() => N.holdingNote(g, myKey), 'locks', SCORING_MS);
+  const held = await need(() => canMove(cid, g) || N.holdingNote(g, myKey), 'locks', SCORING_MS);
+  if (held === true) {
+    stop();
+    const next = `c-${crypto.randomBytes(4).toString('hex')}`, g2 = contest(next);
+    g2.organiser = myKey;
+    g2.card = N.nextCard(g, next);
+    movedTo.set(cid, next);
+    tell(g.leaving.keys, { t: 'left out', cid });
+    await conduct(next, g2);
+    return;
+  }
   if (tooFewLeft(cid, g)) { stop(); return; }
   if (held.bad) { say('REFUSED', { cid, why: `bad key piece from ${held.bad.join(', ')}` }); return; }
   N.hear(g, myKey, held.note);
@@ -532,7 +587,9 @@ async function organise(cid, entries, rules, { title, share, guide } = { title: 
 
 const filledIn = new Map();
 /** A person has pressed "Lock them". The phone reads the answers itself, so a faulty screen cannot lock a sheet that breaks the rules. */
-function handIn(cid, answers) {
+function handIn(pressed, answers) {
+  const cid = latest(pressed);
+  if (movedTo.has(cid)) return;
   const card = contests.get(cid)?.card;
   if (!card || filledIn.has(cid)) return;
   const { problems, ...sheet } = fillSheet(card, answers);
@@ -547,6 +604,14 @@ async function judge(cid, g) {
   if (mine?.name !== me) { say('REFUSED', { cid, why: 'I am not on the list of judges' }); return; }
   const problem = N.cardProblem(g.card);
   if (problem) { say('REFUSED', { cid, why: problem }); return; }
+  const before = g.card.instead?.cid;
+  if (before) {
+    const why = N.moveProblem(contests.get(before), g.card);
+    if (why) { say('REFUSED', { cid: before, why }); return; }
+    if (filledIn.has(before)) filledIn.set(cid, filledIn.get(before)); // locked already: the same scores, locked again for the new list
+    movedTo.set(before, cid);
+    say('goes on without', { cid, left: g.card.instead.left });
+  }
   const card = await K.fingerprint(g.card);
   const clear = /decided|hides/.test(trick); // everybody loves the first entry
   const mark = (j, c) => (clear ? (j ? 1 : 10) : (i * 3 + j * 2 + c + cid.length) % 6 + 4);
@@ -562,17 +627,24 @@ async function judge(cid, g) {
   }
   if (SCREENS) {
     say('card', { cid, card: g.card });
-    const { scores, notes } = await need(() => filledIn.get(cid), 'the scoresheet', SCORING_MS);
+    sayLocks(cid, g);
+    const { scores, notes } = await needHere(cid, () => filledIn.get(cid), 'the scoresheet', SCORING_MS);
     Object.assign(sheet, { scores, ...(notes && { notes }) });
   }
+  if (/^never locks|^hides a lock/.test(trick) && !before && myKey === keys.at(-1)) {
+    if (/just in time/.test(trick)) await needHere(cid, () => g.leaving, 'the organiser to ask');
+    else if (/after the rest/.test(trick)) await until(() => movedTo.has(cid));
+    else if (/^never/.test(trick)) { await needHere(cid, () => false, 'nothing', 60000).catch(e => { if (e === MOVED) throw e; }); return; }
+  }
+  if (movedTo.has(cid) && !/after the rest/.test(trick)) throw MOVED;
   const { note, pieces } = await N.lockSheet(g, myKey, sheet);
   N.hear(g, myKey, note);
   sayLocks(cid, g);
   for (const [k, piece] of Object.entries(pieces)) tell([k], { ...note, piece });
-  await need(() => keys.every(k => g.locks[k]), 'everyone to lock', SCORING_MS);
+  await needHere(cid, () => keys.every(k => g.locks[k]), 'everyone to lock', SCORING_MS);
   if (tooFewLeft(cid, g)) return;
   // Scores are locked only once everybody holds their piece of everybody's key.
-  const held = await need(() => N.holdingNote(g, myKey), 'everyone to lock');
+  const held = await needHere(cid, () => N.holdingNote(g, myKey), 'everyone to lock', SCREENS ? SCORING_MS : 60000);
   if (held.bad) { say('REFUSED', { cid, why: `bad key piece from ${held.bad.join(', ')}` }); return; }
   N.hear(g, myKey, held.note);
   tell(others, held.note);
@@ -655,6 +727,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (c.join) join(c.join).catch(fault);
   if (c.again && boss && myKey) askToJoin().catch(fault);
   if (c.takeOff) takeOff(c.takeOff);
+  if (Array.isArray(c.leaveOut)) leaveOut(c.cid, c.leaveOut);
   if (c.finishNow) { finishNow.add(c.cid); wake(); }
   if (c.start) organise(c.cid, c.start, c.rules ?? {}).catch(fault);
   if (c.card) organise(c.cid, c.card.entries, N.rulesOf(c.card), c.card).catch(fault);

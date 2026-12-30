@@ -10,7 +10,7 @@ import { placeName, pointsText, tieNote } from '../result-words.mjs';
 import { MAX_NAME, nameProblem, readCode, tidyName } from '../joining.mjs';
 import { qr } from '../qr.mjs';
 import { fromLink, readShared } from '../share-link.mjs';
-import { holds, newView, notYet, status, step, winners } from './contest-view.mjs';
+import { goesOnWithout, holds, newView, notYet, status, step, winners } from './contest-view.mjs';
 import { MAX_BANDS, MAX_LOOK_FOR, MAX_MEANING } from '../contest-notes.mjs';
 import { MAX_ENTRIES, bandsNow, blocked, buildContest, evenWeights, explain, fillSheet, guidance, meaning, newForm, startFrom } from './contest-form.mjs';
 import { TEMPLATES } from './templates.mjs';
@@ -133,9 +133,12 @@ function guideCards(c) {
   return [bands.length > 0 && el('section', { className: 'card' }, el('h2', { textContent: 'What the scores mean' }), meanings(bands)),
     lookFor.length > 0 && el('section', { className: 'card' }, el('h2', { textContent: 'What to look for' }), el('ul', {}, lookFor.map(l => el('li', {}, el('b', { textContent: l.name }), `: ${l.text}`))))].filter(Boolean);
 }
+let agreeing = false;
 function agree(c) {
+  agreeing = true;
   draw(() => [heading(c.title),
     joined && organiser && el('section', { className: 'card', id: 'who' }, ...whoIsHere()),
+    c.instead && el('p', { textContent: goesOnWithout(c) }),
     c.judges && el('section', { className: 'card' }, el('h2', { textContent: `${c.judges.length} judges` }),
       el('ul', {}, c.judges.map(j => el('li', { textContent: j.name === view.name ? `${j.name} (you)` : j.name }))),
       soft('If somebody here should not be, do not start. Tell the organiser.')),
@@ -153,6 +156,7 @@ function score(c) {
   const a = { marks: Object.create(null), picks: [], out: [], notes: Object.create(null) }, per = c.scale?.per ?? 1, top = topMark(c) / per;
   const { bands } = guidance(c);
   let tried = false, scaleOpen = false;
+  agreeing = false;
   const again = fresh => draw(screen, fresh);
   const mark = (e, i, name, n) => {
     const row = a.marks[e] ??= [], label = `${name ? `${name}, ` : ''}${e}`;
@@ -175,7 +179,7 @@ function score(c) {
   };
   function screen() {
     const { problems } = fillSheet(c, a), wrong = tried ? problems : [];
-    return [heading(c.title), c.picks && card('picks', wrong, el('p', { textContent: explain(c)[0] })),
+    return [heading(c.title), joined && news(), c.picks && card('picks', wrong, el('p', { textContent: explain(c)[0] })),
       bands.length > 0 && el('details', { className: 'card', open: scaleOpen, ontoggle: e => { scaleOpen = e.target.open; } }, el('summary', { textContent: 'What the scores mean' }), el('div', {}, meanings(bands))),
       ...c.entries.map((e, n) => {
         const out = a.out.includes(e);
@@ -189,7 +193,7 @@ function score(c) {
           c.notes && el('div', { style: 'margin-top:.7rem' }, el('label', { htmlFor: `note${n}`, className: 'small', textContent: 'Comment, if you like' }),
             el('textarea', { id: `note${n}`, rows: 2, maxLength: MAX_NOTE, value: a.notes[e] ?? '', oninput: x => { a.notes[e] = x.target.value; } })));
       }),
-      button('← Back to the rules', () => agree(c)),
+      button('← Back to the rules', () => agree(joined ? view.card : c)),
       bar(button(lockText(), () => {
         tried = true;
         if (fillSheet(c, a).problems.length) { again(); goToProblem(); } else sure();
@@ -199,7 +203,7 @@ function score(c) {
     const { scores, notes = {} } = fillSheet(c, a);
     const said = e => (scores[e] === SAT_OUT ? 'sitting out' : c.picks ? (a.picks.includes(e) ? placeName(a.picks.indexOf(e)) : 'not picked')
       : [scores[e]].flat().map((x, i) => `${c.criteria ? `${c.criteria[i].name} ` : ''}${pointsText(x / per)}`).join(', '));
-    draw(() => [heading('Lock these scores?'),
+    draw(() => [heading('Lock these scores?'), joined && news(),
       el('section', { className: 'card' }, el('ul', {}, c.entries.map(e => el('li', {}, el('b', { textContent: e }), `: ${said(e)}`, notes[e] && el('p', { className: 'soft small', textContent: notes[e] }))))),
       el('p', { textContent: 'Once locked, you cannot change them. Nobody sees them until every judge has locked.' }),
       button('← Change something', () => again(true)),
@@ -213,6 +217,8 @@ function score(c) {
 }
 
 // ── Joined to a pretend phone ───────────────────────────────────────────────
+/** Changed in place, never by redrawing a form somebody is filling in. */
+const news = () => el('p', { id: 'news', role: 'status', textContent: goesOnWithout(view.card) });
 let view = newView(organiser), offered = null, at = null, shared = null, sharedFrom = null, anotherOne = false;
 
 function qrPicture(text) {
@@ -270,6 +276,15 @@ function joinScreen() {
       button('Scan the organiser’s code', () => go(true), { className: 'main', id: 'scan' }), soft('Practice only: this pretends to be the camera.'))];
 }
 
+/** Choices that need a second tap, under a lid that stays as it was. Drawn again as notes arrive. */
+let lidOpen = false, sure = null;
+function lidCard({ text, buttons }) {
+  const b = buttons.find(x => x.text === sure);
+  return el('section', { className: 'card' }, el('details', { open: lidOpen || !!b, ontoggle: e => { lidOpen = e.target.open; } }, el('summary', { textContent: 'Has a judge stopped?' }),
+    el('div', {}, el('p', { textContent: b ? `${b.text}?` : text }), b && el('p', { textContent: b.sure }),
+      b ? el('div', { className: 'choices' }, button('Yes, carry on', () => { sure = null; lidOpen = false; tellPhone({ cid: view.cid, ...b.press }); }, { id: 'sure' }), button('No, wait', () => { sure = null; place(); }, { id: 'notsure' }))
+        : buttons.map((x, i) => button(x.text, () => { sure = x.text; place(); $('notsure')?.focus(); }, { id: `lid${i}`, style: 'margin-top:.7rem' })))));
+}
 function howItGoes() {
   const s = status(view), done = view.stage === 'result' && holds(view), per = view.card?.scale?.per ?? 1;
   const order = done ? winners(view) : [];
@@ -282,6 +297,7 @@ function howItGoes() {
       ...s.lines.map(t => el('p', { textContent: t }))),
       ...s.buttons.map((b, i) => button(b.text, () => tellPhone({ cid: view.cid, ...b.press }), { className: 'main', id: `do${i}`, style: 'margin-top:.7rem' })),
       el('p', { id: 'trouble', role: 'alert', className: 'wrongText' })),
+    s.lid && lidCard(s.lid),
     done && view.link && el('p', {}, el('a', { href: view.link, target: '_blank', rel: 'noopener', textContent: 'Open the full result' })),
     organiser && (view.stage === 'result' || view.stage === 'stopped') && button('Set up another contest', () => { anotherOne = true; place(); }, { id: 'another' }),
   ].filter(Boolean);
@@ -289,7 +305,7 @@ function howItGoes() {
 
 /** Shows the right screen. Never redraws a form somebody is filling in. */
 function place() {
-  const want = organiser && (anotherOne || !view.cid) ? 'set up' : view.stage === 'new' ? 'join' : view.stage === 'scoring' ? `score ${view.cid}` : 'status', fresh = want !== at;
+  const want = organiser && (anotherOne || !view.cid) ? 'set up' : view.stage === 'new' ? 'join' : view.stage === 'scoring' ? `score ${view.sheet}` : 'status', fresh = want !== at;
   at = want;
   if (want === 'set up') {
     if (fresh) setUp(true);
@@ -303,7 +319,8 @@ function place() {
     if (fresh) draw(joinScreen, true);
     else { $('trouble').textContent = view.joinProblem ?? ''; $('scan').disabled = $('paste').disabled = false; }
   } else if (want === 'status') draw(howItGoes, fresh);
-  else if (fresh) agree(view.card);
+  else if (fresh || (agreeing && offered !== view.card)) agree(view.card);
+  else if ($('news')) $('news').textContent = goesOnWithout(view.card);
   if (view.sheetProblem && $('trouble')) $('trouble').textContent = view.sheetProblem;
 }
 async function readResult() {

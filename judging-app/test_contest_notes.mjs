@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { fingerprint, checkContest } from '../demo/contest-check.mjs';
 import { newContest, hear, sealAnswer, allAnswersSealed, quickResult, waitingFor, differsFromRecord,
   finishedWithout, canFinishWithout, finishNote, stillToTap, stillThere, QUIET_MS, STALL_MS, secondList, checkers, announceWithout, passOnNotes, rebuildSheets,
-  allClosed, announceAll, cardProblem, closeSheets, listIsAsAgreed, lockSheet, sheetsToCheck, sittingOut, tooFewJudges, sayAgain, inContest } from './contest-notes.mjs';
+  allClosed, announceAll, cardProblem, closeSheets, listIsAsAgreed, lockSheet, sheetsToCheck, sittingOut, tooFewJudges, sayAgain, inContest,
+  holdingNote, leaveAnswer, leaveProblem, moveProblem, mustWait, nextCard, stillToAgree } from './contest-notes.mjs';
 
 const card = { cid: 'c', entries: ['x', 'y'], judges: ['a', 'b', 'c'].map(k => ({ key: k, name: `Judge ${k}` })) };
 const said = { totals: [3, 2], winner: 0 };
@@ -496,4 +497,97 @@ test('a phone repeats only its own steps, and only to somebody in the contest', 
   assert.deepEqual(sayAgain(g, 'a'), [{ t: 'here', cid: 'c' }]);
   assert.equal(inContest(g, 'b') && inContest(g, 'org'), true);
   assert.equal(inContest(g, 'stranger') || inContest(newContest(), 'b'), false);
+});
+
+// ── A judge who never locks ─────────────────────────────────────────────────
+const four = { cid: 'c', title: 'Show', entries: ['x', 'y'], judges: ['a', 'b', 'c', 'd'].map(k => ({ key: k, name: `Judge ${k}` })) };
+const started = (c = four) => { const g = newContest(); hear(g, 'org', { t: 'roster', card: c }); return g; };
+const ask = (g, keys, n = 1, from = 'org') => hear(g, from, { t: 'leave out', n, keys });
+const lockOf = async (g, k) => (await lockSheet(g, k, { judge: `Judge ${k}`, scores: { x: 1, y: 2 }, secret: 's' })).note;
+
+test('a phone agrees to carry on without a judge who has not locked, and moves only to that contest', () => {
+  const g = started();
+  assert.equal(leaveAnswer(g, 'a'), null);
+  ask(g, ['d']);
+  assert.equal(leaveAnswer(g, 'd'), null);
+  assert.deepEqual(leaveAnswer(g, 'a'), { t: 'agrees', cid: 'c', n: 1 });
+  const next = nextCard(g, 'c2');
+  assert.deepEqual(next.judges.map(j => j.key), ['a', 'b', 'c']);
+  assert.deepEqual(next.instead, { cid: 'c', left: ['Judge d'] });
+  assert.equal(cardProblem(next), null);
+  assert.equal(moveProblem(g, next), null);
+  for (const change of [{ entries: ['y', 'x'] }, { title: 'Other' }, { judges: next.judges.slice(1) }, { judges: four.judges }, { places: 2 }, { share: 'full' },
+    { instead: { cid: 'c', left: ['Judge a'] } }]) assert.match(moveProblem(g, { ...next, ...change }), /changed the contest/);
+});
+
+test('a phone that never agreed does not move, nor one whose organiser took it back', () => {
+  const g = started();
+  ask(g, ['d']);
+  const next = nextCard(g, 'c2');
+  assert.match(moveProblem(g, next), /did not agree/);
+  assert.match(moveProblem(undefined, next), /did not agree/);
+  leaveAnswer(g, 'a');
+  ask(g, [], 2);
+  assert.match(moveProblem(g, next), /did not agree/);
+  ask(g, ['d'], 1); // an old note arriving late
+  assert.deepEqual(g.leaving, { n: 2, keys: [] });
+});
+
+test('only the organiser can ask, and never without a judge who has locked', async () => {
+  const g = started();
+  ask(g, ['d'], 1, 'b');
+  assert.equal(g.leaving, null);
+  hear(g, 'd', { ...await lockOf(g, 'd'), piece: 'p' });
+  ask(g, ['d']);
+  assert.deepEqual(leaveAnswer(g, 'a'), { t: 'objects', cid: 'c', n: 1 });
+  assert.match(moveProblem(g, nextCard(g, 'c2')), /did not agree/);
+  assert.match(leaveProblem(g, ['d']), /Judge d locked after all/);
+  assert.match(leaveProblem(g, ['z']), /not a judge/);
+  assert.match(leaveProblem(g, ['a', 'a']), /not a judge/);
+});
+
+test('enough judges must be left', () => {
+  assert.match(leaveProblem(started(), ['c', 'd']), /too few/);
+  assert.match(leaveProblem(started(card), ['c']), /too few/);
+  assert.match(leaveProblem(started({ ...four, drop: true }), ['d']), /too few/);
+});
+
+test('a phone that has said yes will not help open the old contest, until the request is taken back', async () => {
+  const g = started(), notes = {};
+  for (const { key: k } of four.judges) { const { note, pieces } = await lockSheet(g, k, { judge: `Judge ${k}`, scores: { x: 1, y: 2 }, secret: k }); notes[k] = { ...note, piece: pieces.a }; }
+  for (const k of ['a', 'b', 'c']) hear(g, k, notes[k]);
+  ask(g, ['d']);
+  assert.equal(leaveAnswer(g, 'a').t, 'agrees');
+  hear(g, 'd', notes.d); // the lock lands just after
+  assert.equal(await holdingNote(g, 'a'), null);
+  assert.equal(leaveAnswer(g, 'a').t, 'agrees'); // a promise is not broken by asking again
+  ask(g, [], 2);
+  assert.equal((await holdingNote(g, 'a')).note.t, 'holding');
+});
+
+test('a phone already holding every piece says no', () => {
+  const g = started();
+  hear(g, 'a', { t: 'holding', seen: 'x' });
+  ask(g, ['d']);
+  assert.equal(leaveAnswer(g, 'a').t, 'objects');
+});
+
+test('the organiser needs a yes from every remaining judge, to this very request', () => {
+  const g = started();
+  ask(g, ['d']);
+  hear(g, 'a', { t: 'agrees', n: 1 }); hear(g, 'b', { t: 'agrees', n: 1 });
+  assert.deepEqual(stillToAgree(g), ['Judge c']);
+  hear(g, 'c', { t: 'agrees', n: 1 });
+  assert.deepEqual(stillToAgree(g), []);
+  assert.equal(mustWait(g), null);
+  ask(g, ['c'], 2);
+  assert.deepEqual(stillToAgree(g), ['Judge a', 'Judge b', 'Judge d']);
+  hear(g, 'b', { t: 'objects', n: 1 }); // about the old request
+  assert.equal(mustWait(g), null);
+  hear(g, 'b', { t: 'objects', n: 2 });
+  assert.match(mustWait(g), /already has/);
+});
+
+test('a made-up note of who was left out is refused', () => {
+  for (const instead of [null, {}, { cid: 'c', left: ['Ann'] }, { cid: 'b', left: [] }, { cid: 'b', left: [1] }, { cid: 'b', left: 'Ann' }, { cid: 'b', left: [' '] }]) assert.match(cardProblem({ ...four, instead }), /left out/);
 });

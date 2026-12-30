@@ -33,11 +33,11 @@ const { RUN, press, openRoom, end } = switchOn(process.argv[2], JUDGES, { screen
 } });
 
 /**
- * What a screen may ask of its phone. The organiser's phone starts, finishes and takes names off; a judge's joins,
+ * What a screen may ask of its phone. The organiser's phone starts, finishes, takes names off and carries on without a judge; a judge's joins,
  * hands in scores and taps. `scan` is the pretend camera: this program reads the code off the organiser's screen.
  */
 const joins = ({ join: j }) => ({ join: { code: j.scan ? code : String(j.code), name: String(j.name) } });
-const allowed = (i, x) => (i === 0 ? (typeof x.takeOff === 'string' ? { takeOff: x.takeOff } : x.card && typeof x.card === 'object' ? { cid: `c-${crypto.randomBytes(4).toString('hex')}`, card: x.card } : x.finishNow && x.cid ? { cid: x.cid, finishNow: 1 } : null)
+const allowed = (i, x) => (i === 0 ? (typeof x.takeOff === 'string' ? { takeOff: x.takeOff } : x.card && typeof x.card === 'object' ? { cid: `c-${crypto.randomBytes(4).toString('hex')}`, card: x.card } : Array.isArray(x.leaveOut) && x.cid ? { cid: x.cid, leaveOut: x.leaveOut } : x.finishNow && x.cid ? { cid: x.cid, finishNow: 1 } : null)
   : x.join && typeof x.join === 'object' && (code || !x.join.scan) ? joins(x) : x.again ? { again: 1 } : x.answers && typeof x.answers === 'object' && x.cid ? { cid: x.cid, answers: x.answers } : x.tap && x.cid ? { cid: x.cid, tap: 1 } : null);
 
 const wall = () => `<!DOCTYPE html><html lang="en"><meta charset="UTF-8"><title>Pretend phones</title>

@@ -21,7 +21,7 @@ In 2,000 made-up contests with random scores, dropping one sheet changed who was
 
 | The phone goes quiet | What the others do | What the screen says |
 |---|---|---|
-| Before it locks | Agree a new list of judges and carry on. Nothing has been seen, so nothing is lost. Needs three judges left | "Judge 3 did not lock any scores. 3 judges scored this contest." |
+| Before it locks | The organiser taps, every other phone agrees, and the contest goes on with a new list of judges. Nothing has been seen, so nothing is lost. Needs three judges left | "This contest is going on without Judge 3, who had not locked any scores." |
 | After it locks, before it opens | Open its sheet from the pieces. **All scores count** | "Judge 3's scores were locked in and are included." |
 | After it opens, before it checks | Finish the check without it | "Checked by 2 of 3 judges' phones. We haven't heard from Judge 3's phone." |
 | After its check has opened, before the record is saved | Tap, and save the record without it | "Checked by all 3 judges' phones. The permanent record holds 2 of them." |

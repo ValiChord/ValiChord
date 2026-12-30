@@ -11,7 +11,7 @@
  *
  * No network code here, so every rule can be tested on its own.
  */
-import { canonical, fingerprint, judgedBy, newSecret, placesOf, rulesProblem, SAT_OUT, surePlaces, tieKeys, tooFew, topMark, totals } from '../demo/contest-check.mjs';
+import { canonical, fingerprint, judgedBy, MIN_DROP_JUDGES, newSecret, placesOf, rulesProblem, SAT_OUT, surePlaces, tieKeys, tooFew, topMark, totals } from '../demo/contest-check.mjs';
 import { nameProblem, tidyName } from './joining.mjs';
 import { isPiece, lockCopy, openCopy } from './key-pieces.mjs';
 
@@ -20,6 +20,7 @@ export const MIN_JUDGES = 3, MAX_JUDGES = 10, MAX_TITLE = 80, MAX_BANDS = 10, MA
 
 export const newContest = () => ({
   card: null, organiser: null, list: null, said: null,
+  leaving: null, promised: null, agrees: {}, objects: {},
   locks: {}, myPieces: {}, holding: {}, sheets: {}, handedIn: {}, rebuilt: {}, passedOn: {}, answerLocks: {}, answers: {},
   closing: false, closed: {}, held: null,
   taps: {}, without: [], uncounted: [], saved: {}, signatures: {},
@@ -66,6 +67,8 @@ export function cardProblem(card) {
   // Both are on the card, so every judge sees them before scoring, and phones shown different cards find out.
   if (Object.hasOwn(card, 'title') && !(typeof card.title === 'string' && card.title.trim() && card.title.length <= MAX_TITLE)) return 'the name of the contest is not allowed';
   if (Object.hasOwn(card, 'share') && card.share !== 'full') return 'the rule about sharing scores is not allowed';
+  if (Object.hasOwn(card, 'instead') && !(typeof card.instead?.cid === 'string' && card.instead.cid !== card.cid && Array.isArray(card.instead.left)
+    && card.instead.left.length > 0 && card.instead.left.length <= MAX_JUDGES && card.instead.left.every(n => typeof n === 'string' && !nameProblem(n)))) return 'the note of who was left out is not allowed';
   if (!Array.isArray(card.entries)) return 'the list of entries is malformed';
   return rulesProblem(card) ?? (Object.hasOwn(card, 'guide') && !guideOk(card) ? 'the guidance for judges is not allowed' : null);
 }
@@ -106,6 +109,10 @@ export function hear(g, from, m) {
     case 'lock':
       if (!g.locks[from]) { g.locks[from] = { f: m.f, card: m.card, copy: m.copy, marks: m.marks, ...(Array.isArray(m.out) && { out: m.out }) }; g.myPieces[from] = m.piece; }
       break;
+    case 'leave out':
+      if (from === g.organiser && Number.isSafeInteger(m.n) && m.n > (g.leaving?.n ?? 0) && Array.isArray(m.keys) && m.keys.length <= MAX_JUDGES) g.leaving = { n: m.n, keys: m.keys };
+      break;
+    case 'agrees': case 'objects': if (Number.isSafeInteger(m.n)) g[m.t][from] = Math.max(m.n, g[m.t][from] ?? 0); break;
     case 'holding': g.holding[from] ??= m.seen; break;
     case 'sheet': g.sheets[from] ??= m.sheet; g.handedIn[from] ??= m.pieces; break;
     case 'pass on': if (Object.hasOwn(g.locks, m.key) && m.sheet) ((g.passedOn[m.key] ??= {})[from] ??= m.sheet); break;
@@ -126,6 +133,53 @@ export function hear(g, from, m) {
     case 'list': if (from === g.organiser) g.list ??= m.list; break;
     case 'announce': if (from === g.organiser) g.said ??= m.said; break;
   }
+}
+
+// ── A judge who never locks ─────────────────────────────────────────────────
+// Every score is still shut, so the others can carry on without that judge, in
+// a new contest with the same rules. The organiser asks. Every remaining judge's
+// phone must say yes, and says no if it has that judge's lock. A yes is a
+// promise: the phone will not help open the old contest while the request stands.
+// Opening needs everybody, so the two contests can never both go on.
+
+/** Fewest judges this contest can be held with. */
+export const fewestJudges = card => Math.max(MIN_JUDGES, card.drop ? MIN_DROP_JUDGES : 0);
+
+/** Why this phone would not carry on without these judges, or null if it would. */
+export function leaveProblem(g, keys) {
+  const all = judgeKeys(g);
+  if (!keys.length || new Set(keys).size !== keys.length || !keys.every(k => all.includes(k))) return 'that is not a judge in this contest';
+  const locked = keys.filter(k => g.locks[k]).map(k => nameOf(g, k));
+  if (locked.length) return `${locked.join(' and ')} locked after all`;
+  return all.length - keys.length < fewestJudges(g.card) ? 'too few judges would be left' : null;
+}
+
+/** What this phone answers the organiser's request, or null if there is nothing to answer. A yes is remembered. */
+export function leaveAnswer(g, me) {
+  const { n, keys = [] } = g.leaving ?? {};
+  if (!g.card || !keys.length || keys.includes(me) || !judgeKeys(g).includes(me)) return null;
+  if (g.promised !== n && (g.holding[me] || leaveProblem(g, keys))) return { t: 'objects', cid: g.card.cid, n };
+  g.promised = n;
+  return { t: 'agrees', cid: g.card.cid, n };
+}
+
+/** Organiser: names of the judges whose phones have not said yes yet. */
+export const stillToAgree = g => judgeKeys(g).filter(k => !g.leaving.keys.includes(k) && g.agrees[k] !== g.leaving.n).map(k => nameOf(g, k));
+/** Organiser: why the request must be taken back, or null. */
+export function mustWait(g) {
+  if (!g.leaving?.keys.length) return null;
+  if (Object.values(g.objects).includes(g.leaving.n)) return 'another phone already has that judge’s scores';
+  return leaveProblem(g, g.leaving.keys);
+}
+
+/** The same contest without the judges being left out. */
+export const nextCard = (g, cid) => ({ ...g.card, cid, judges: g.card.judges.filter(j => !g.leaving.keys.includes(j.key)),
+  instead: { cid: g.card.cid, left: [...(g.card.instead?.left ?? []), ...g.leaving.keys.map(k => nameOf(g, k))] } });
+
+/** Why this phone should not move to that contest, or null. It must be exactly what this phone promised. */
+export function moveProblem(old, card) {
+  if (!old?.card || !old.leaving?.keys.length || old.promised !== old.leaving.n) return 'this phone did not agree to carry on without anybody';
+  return canonical(nextCard(old, card.cid)) === canonical(card) ? null : 'the organiser changed the contest';
 }
 
 /**
@@ -176,7 +230,7 @@ export async function lockSheet(g, key, sheet) {
  */
 export async function holdingNote(g, me) {
   const keys = judgeKeys(g);
-  if (!keys.every(k => g.locks[k])) return null;
+  if (g.leaving?.keys.length || !keys.every(k => g.locks[k])) return null;
   const bad = [];
   for (const k of keys) {
     if (k !== me && (!isPiece(g.myPieces[k]) || await fingerprint(g.myPieces[k]) !== g.locks[k].marks?.[me])) bad.push(nameOf(g, k));
