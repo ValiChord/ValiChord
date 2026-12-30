@@ -26,7 +26,7 @@ The record is what counts. The app must show the quick result as "all judges' ph
 ## Running it
 
 ```
-node --test judging-app/test_contest_notes.mjs judging-app/test_key_pieces.mjs judging-app/test_signed_result.mjs judging-app/test_share_link.mjs judging-app/test_contest_form.mjs judging-app/test_contest_view.mjs judging-app/test_joining.mjs
+node --test judging-app/test_contest_notes.mjs judging-app/test_key_pieces.mjs judging-app/test_signed_result.mjs judging-app/test_share_link.mjs judging-app/test_contest_form.mjs judging-app/test_contest_view.mjs judging-app/test_joining.mjs judging-app/test_scan.mjs
 python -m http.server 8765 --bind 127.0.0.1   # then open http://127.0.0.1:8765/judging-app/result.html
 cd judging-app/courier && cargo build --release --target wasm32-unknown-unknown
 node judging-app/pretend-phones/room.mjs <new folder> honest "wrong winner" "two answers"
@@ -51,7 +51,8 @@ The last two lines need three settings, listed at the top of `phones.mjs`. Joini
 - "Still here" notes are sent once and never pile up. With ten judges, retrying them froze a slow phone. A phone that is waiting asks the others directly, and they repeat what they already said, so one that has finished is not taken for a dead one.
 - One call per phone: a dead phone must not hold up the others (`tell` in `phone.mjs`).
 - Anybody who gets the joining code can join the group. The organiser sees every name and can take one off, and every judge sees the whole list before scoring. A name is only what somebody typed.
-- The pretend phones have no camera: "Scan" reads the organiser's code for them.
+- **Scanning** joins a contest, or checks a result with the app's own checker, using the camera or a picture of the code. What a code says is read as data and never opened as an address, so a cheat's code cannot bring its own page. The reader is [jsQR](https://github.com/cozmo/jsQR) 1.4.0 (Apache-2.0), kept in `jsqr.mjs`. It has not been tried with a real phone's camera yet.
+- On the pretend phones, "Pretend to scan" reads the organiser's code for them, so no camera is needed.
 - A signature proves that a phone's key approved exactly this result. It does not prove who held the phone, or that the contest was real.
 - What the scores mean and what to look for are on the card every judge agrees to, but not in the signed or shared result.
 - The ready-made contests are our own suggestions, not any society's official rules.

@@ -43,7 +43,7 @@ const allowed = (i, x) => (i === 0 ? (typeof x.takeOff === 'string' ? { takeOff:
 const wall = () => `<!DOCTYPE html><html lang="en"><meta charset="UTF-8"><title>Pretend phones</title>
 <style>body{margin:0;background:#39404d;color:#fff;font:16px Verdana,sans-serif}div{display:flex;gap:16px;padding:16px;overflow-x:auto}
 figure{margin:0;flex:none}figcaption{padding:0 0 8px;text-align:center}iframe{width:375px;height:calc(100vh - 90px);min-height:480px;border:0;border-radius:18px;background:#eef1f5}</style>
-<div>${events.map((_, i) => `<figure><figcaption>${i ? `Judge ${i}` : 'Organiser'}</figcaption><iframe title="${i ? `Judge ${i}` : 'Organiser'}" src="http://${PHONES[i]}/judging-app/app/?phone=${i}"></iframe></figure>`).join('')}</div>`;
+<div>${events.map((_, i) => `<figure><figcaption>${i ? `Judge ${i}` : 'Organiser'}</figcaption><iframe allow="camera" title="${i ? `Judge ${i}` : 'Organiser'}" src="http://${PHONES[i]}/judging-app/app/?phone=${i}"></iframe></figure>`).join('')}</div>`;
 const TYPES = { '.mjs': 'text/javascript', '.html': 'text/html' };
 
 http.createServer((req, res) => {

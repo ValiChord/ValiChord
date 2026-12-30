@@ -71,7 +71,7 @@ Every phone already holds the full result, so this needs no server of ours to st
 
 **With no internet.** After one visit the page stays on the reader's device and opens later codes offline. It keeps its own files, never a result. A phone may clear it if it goes unused.
 
-**A scanner in the app, still to build.** The app will carry the same checking page inside it, so anyone with the app can scan and check a result offline from the start, with no website. It comes with the app's screens. The checker must never come from the code itself: a cheat's code could bring a page that always says "signed".
+**A scanner in the app.** Built, but not yet tried on a real phone. The app carries the same checking page inside it, so anyone with the app can scan and check a result offline from the start, with no website. The checker must never come from the code itself: a cheat's code could bring a page that always says "signed".
 
 ## 5. Judges sign the result
 

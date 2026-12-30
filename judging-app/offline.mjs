@@ -10,7 +10,7 @@
 const STORE = 'judging-result-page', KEY = new URL('./saved-page', self.location).href;
 const PAGES = ['./', './result.html'].map(p => new URL(p, self.location).href);
 /** test_result_page.py checks that this is every file the page loads. */
-const FILES = ['./result-page.mjs', './result-words.mjs', './share-link.mjs', './signed-result.mjs', './qr.mjs', '../demo/contest-check.mjs'].map(p => new URL(p, self.location).href);
+const FILES = ['./result-page.mjs', './result-words.mjs', './share-link.mjs', './signed-result.mjs', './qr.mjs', './scan.mjs', './jsqr.mjs', '../demo/contest-check.mjs'].map(p => new URL(p, self.location).href);
 
 async function get(url, isRight) {
   const r = await fetch(url, { cache: 'no-cache', credentials: 'omit' }), body = await r.text(), type = r.headers.get('Content-Type') ?? '';

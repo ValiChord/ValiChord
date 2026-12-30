@@ -104,6 +104,14 @@ export async function fromLink(link) {
   } catch { return null; }
 }
 
+/** For the scanner: the result in this code, or why there is none. The address in front of it is never opened. */
+export async function resultIn(text) {
+  const value = await fromLink(text);
+  if (value) return { value };
+  if (/^valichord-judging:/.test(text)) return { no: 'That code is for joining a contest. It is not a result.' };
+  return { no: /#[rn]=/.test(text) ? 'That code is damaged, or not all of it was read.' : 'That is not the code of a judging result.' };
+}
+
 /** Only decoration that is safe to show. Anything odd is dropped. */
 function safeLook(look) {
   if (!isObj(look)) return {};
