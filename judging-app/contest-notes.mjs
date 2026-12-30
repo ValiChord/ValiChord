@@ -11,11 +11,11 @@
  *
  * No network code here, so every rule can be tested on its own.
  */
-import { canonical, fingerprint, judgedBy, newSecret, placesOf, rulesProblem, SAT_OUT, surePlaces, tieKeys, tooFew, totals } from '../demo/contest-check.mjs';
+import { canonical, fingerprint, judgedBy, newSecret, placesOf, rulesProblem, SAT_OUT, surePlaces, tieKeys, tooFew, topMark, totals } from '../demo/contest-check.mjs';
 import { isPiece, lockCopy, openCopy } from './key-pieces.mjs';
 
 /** Fewest and most judges the app allows. Ten is a choice, not a technical wall: see README. */
-export const MIN_JUDGES = 3, MAX_JUDGES = 10, MAX_TITLE = 80;
+export const MIN_JUDGES = 3, MAX_JUDGES = 10, MAX_TITLE = 80, MAX_BANDS = 10, MAX_MEANING = 40, MAX_LOOK_FOR = 120;
 
 export const newContest = () => ({
   card: null, organiser: null, list: null, said: null,
@@ -39,6 +39,23 @@ export const sayAgain = (g, me) => [{ t: 'here', cid: g.card.cid }, ...Object.en
 export const inContest = (g, key) => !!g.card && (key === g.organiser || judgeKeys(g).includes(key));
 const nameOf = (g, key) => (key === g.organiser ? 'the organiser' : g.card.judges.find(j => j.key === key)?.name ?? 'someone');
 /** Why this phone should refuse a contest's list of judges, or null if it is fine. */
+/**
+ * Guidance for judges, on the card only: guide = { bands?, lookFor? }.
+ *   bands:   [{ from: 9, text: 'Outstanding' }, …]  best first, in points as judges see them
+ *   lookFor: ['Flavour…', '']                       one per criterion; '' says nothing
+ * It changes no sums, so it is not on the locked list. It is in the card's
+ * fingerprint, so judges shown different guidance find out.
+ */
+function guideOk({ guide: g, criteria, picks, ...card }) {
+  const words = (t, max) => typeof t === 'string' && t.length <= max, top = topMark(card) / (card.scale?.per ?? 1);
+  const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x), only = (x, ...ks) => isObj(x) && Object.keys(x).every(k => ks.includes(k));
+  if (picks || !only(g, 'bands', 'lookFor') || !Object.keys(g).length) return false;
+  const bandsOk = bs => Array.isArray(bs) && bs.length > 0 && bs.length <= MAX_BANDS && Array.from(bs).every((b, i) => only(b, 'from', 'text')
+    && Number.isInteger(b.from) && b.from >= 0 && b.from <= top && (!i || b.from < bs[i - 1].from) && words(b.text, MAX_MEANING) && b.text.trim());
+  const lookForOk = ls => Array.isArray(ls) && !!criteria && ls.length === criteria.length && Array.from(ls).every(t => words(t, MAX_LOOK_FOR)) && ls.some(t => t.trim());
+  return (!Object.hasOwn(g, 'bands') || bandsOk(g.bands)) && (!Object.hasOwn(g, 'lookFor') || lookForOk(g.lookFor));
+}
+
 export function cardProblem(card) {
   const js = card?.judges;
   if (!Array.isArray(js) || !js.every(j => typeof j?.key === 'string' && typeof j?.name === 'string')) return 'the list of judges is malformed';
@@ -47,7 +64,8 @@ export function cardProblem(card) {
   // Both are on the card, so every judge sees them before scoring, and phones shown different cards find out.
   if (Object.hasOwn(card, 'title') && !(typeof card.title === 'string' && card.title.trim() && card.title.length <= MAX_TITLE)) return 'the name of the contest is not allowed';
   if (Object.hasOwn(card, 'share') && card.share !== 'full') return 'the rule about sharing scores is not allowed';
-  return Array.isArray(card.entries) ? rulesProblem(card) : 'the list of entries is malformed';
+  if (!Array.isArray(card.entries)) return 'the list of entries is malformed';
+  return rulesProblem(card) ?? (Object.hasOwn(card, 'guide') && !guideOk(card) ? 'the guidance for judges is not allowed' : null);
 }
 
 /** The optional rules of a contest. contest-check.mjs says what each one does. */

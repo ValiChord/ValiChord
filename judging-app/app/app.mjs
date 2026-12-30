@@ -9,7 +9,9 @@ import { MAX_CRITERIA, MAX_NOTE, SAT_OUT, topMark, usualPicks } from '../../demo
 import { placeName, pointsText, tieNote } from '../result-words.mjs';
 import { fromLink, readShared } from '../share-link.mjs';
 import { holds, newView, notYet, status, step, winners } from './contest-view.mjs';
-import { MAX_ENTRIES, blocked, buildContest, evenWeights, explain, fillSheet, newForm } from './contest-form.mjs';
+import { MAX_BANDS, MAX_LOOK_FOR, MAX_MEANING } from '../contest-notes.mjs';
+import { MAX_ENTRIES, bandsNow, blocked, buildContest, evenWeights, explain, fillSheet, guidance, meaning, newForm, startFrom } from './contest-form.mjs';
+import { TEMPLATES } from './templates.mjs';
 
 const $ = id => document.getElementById(id), root = $('screen');
 const el = (tag, props = {}, ...kids) => {
@@ -19,7 +21,8 @@ const el = (tag, props = {}, ...kids) => {
   return n;
 };
 const button = (text, onclick, props = {}) => el('button', { type: 'button', textContent: text, onclick, ...props });
-const choice = (text, on, pick, id) => button(text, pick, { className: on ? 'on' : '', ariaPressed: String(on), id });
+/** `means` is read out after the button's own words. */
+const choice = (text, on, pick, id, means) => button(text, pick, { className: on ? 'on' : '', ariaPressed: String(on), id, ...(means && { ariaLabel: `${text}, ${means}` }) });
 const soft = text => el('p', { className: 'soft small', textContent: text });
 const card = (at, wrong, ...kids) => el('section', { className: `card${wrong.some(p => p.at === at) ? ' wrong' : ''}` }, ...kids,
   ...wrong.filter(p => p.at === at).map(p => el('p', { className: 'wrongText', textContent: p.text })));
@@ -56,34 +59,49 @@ function setUpScreen() {
     form.entries.length > 2 && button('✕', () => { form.entries.splice(i, 1); setUp(); }, { ariaLabel: `Remove entry ${i + 1}` })));
   const addEntry = () => { form.entries.push(''); setUp(); $(`entry${form.entries.length - 1}`).focus(); };
 
-  const criteria = form.criteria.map((c, i) => el('div', { className: 'row' },
+  const criteria = form.criteria.map((c, i) => el('div', { className: 'criterion' }, el('div', { className: 'row' },
     live(`criterion${i}`, v => { c.name = v; }, { value: c.name, ariaLabel: `Criterion ${i + 1}`, placeholder: ['Taste', 'Looks', 'Originality'][i] ?? 'Name' }),
     live(`weight${i}`, v => { c.weight = wholeNumber(v); $('shares').replaceWith(shares()); }, { value: Number.isNaN(c.weight) ? '' : c.weight, inputMode: 'numeric', className: 'short', ariaLabel: `Share of the points for criterion ${i + 1}, out of 100` }), '%',
-    button('✕', () => { form.criteria.splice(i, 1); evenOut(); }, { ariaLabel: `Remove criterion ${i + 1}` })));
+    button('✕', () => { form.criteria.splice(i, 1); evenOut(); }, { ariaLabel: `Remove criterion ${i + 1}` })),
+    el('textarea', { id: `look${i}`, rows: 2, oninput: e => { c.look = e.target.value; }, value: c.look ?? '', maxLength: MAX_LOOK_FOR, ariaLabel: `What to look for in criterion ${i + 1}`, placeholder: 'What to look for, if you like' })));
   const evenOut = () => { evenWeights(form.criteria.length).forEach((w, i) => { form.criteria[i].weight = w; }); setUp(); };
   const shares = () => {
     const total = form.criteria.reduce((a, c) => a + (c.weight || 0), 0);
     return el('p', { id: 'shares', role: 'status', className: total === 100 ? 'soft small' : 'wrongText', textContent: total === 100 ? 'The shares add up to 100%.' : `The shares add up to ${total}%. They must add up to 100%.` });
   };
 
+  // Redrawn on its own while the top score is typed, so the cursor stays put.
+  const bands = () => el('div', { id: 'bands' }, ...bandsNow(form).map(({ i, from, text }) => el('div', { className: 'row' },
+    live(`from${i}`, v => { form.bands[i].from = wholeNumber(v); delete form.bands[i].at; }, { value: Number.isNaN(from) ? '' : from, inputMode: 'numeric', className: 'short', ariaLabel: `Meaning ${i + 1}: this score and up` }),
+    el('span', { textContent: '+', ariaHidden: 'true' }),
+    live(`means${i}`, v => { form.bands[i].text = v; }, { value: text, maxLength: MAX_MEANING, ariaLabel: `Meaning ${i + 1}`, placeholder: 'Meaning' }),
+    button('✕', () => { form.bands.splice(i, 1); setUp(); }, { ariaLabel: `Remove meaning ${i + 1}` }))),
+  form.bands.length < MAX_BANDS && button('Add a meaning', () => { form.bands.push({ from: NaN, text: '' }); setUp(); $(`from${form.bands.length - 1}`).focus(); }));
+
   const scoring = !pick && [
     el('div', { className: 'part' }, el('h2', { textContent: 'Scores' }),
       el('div', { className: 'row' }, el('label', { htmlFor: 'top', textContent: 'Top score' }),
-        live('top', v => { form.top = wholeNumber(v); }, { value: Number.isNaN(form.top) ? '' : form.top, inputMode: 'numeric', className: 'short' })),
-      el('div', { className: 'choices' }, [[1, 'Whole numbers'], [2, 'Halves'], [10, 'Tenths']].map(([per, t]) => choice(t, form.per === per, () => change({ per }), `per${per}`)))),
+        live('top', v => { form.top = wholeNumber(v); $('bands')?.replaceWith(bands()); }, { value: Number.isNaN(form.top) ? '' : form.top, inputMode: 'numeric', className: 'short' })),
+      el('div', { className: 'choices' }, [[1, 'Whole numbers'], [2, 'Halves'], [10, 'Tenths']].map(([per, t]) => choice(t, form.per === per, () => change({ per }), `per${per}`))),
+      tick('guide', 'Say what the scores mean', 'So a 7 means the same to every judge.'), form.guide && bands()),
     el('div', { className: 'part' }, el('h2', { textContent: 'Criteria' }), soft('For example taste, looks and originality, each with its own score.'), ...criteria,
       form.criteria.length > 0 && shares(),
       el('div', { className: 'choices' },
-        form.criteria.length < MAX_CRITERIA && button('Add a criterion', () => { form.criteria.push({ name: '', weight: 0 }); evenOut(); $(`criterion${form.criteria.length - 1}`).focus(); }),
+        form.criteria.length < MAX_CRITERIA && button('Add a criterion', () => { form.criteria.push({ name: '', weight: 0, look: '' }); evenOut(); $(`criterion${form.criteria.length - 1}`).focus(); }),
         form.criteria.length > 1 && button('Make them equal', evenOut)))];
   const picking = pick && el('div', { className: 'part' }, el('h2', { textContent: 'Points for each pick' }),
     ...form.pickPoints.map((p, i) => el('div', { className: 'row' }, el('label', { htmlFor: `pick${i}`, textContent: placeName(i) }),
       live(`pick${i}`, v => { form.pickPoints[i] = wholeNumber(v); }, { value: Number.isNaN(p) ? '' : p, inputMode: 'numeric', className: 'short' }))));
 
   // Problems inside "More options" must not hide behind a closed lid.
-  const inside = ['scale', 'criteria', 'more', ...(pick ? ['picks'] : [])], hidden = wrong.filter(p => inside.includes(p.at));
+  const inside = ['scale', 'criteria', 'guide', 'more', ...(pick ? ['picks'] : [])], hidden = wrong.filter(p => inside.includes(p.at));
+  const ready = TEMPLATES.find(t => t.id === form.template);
   return [heading('Set up a contest'),
-    card('title', wrong, el('h2', {}, el('label', { htmlFor: 'title', textContent: 'What is it called?' })), live('title', v => { form.title = v; }, { value: form.title, placeholder: 'Village cake contest' })),
+    el('section', { className: 'card' }, el('h2', { textContent: 'What kind of contest?' }),
+      el('div', { className: 'choices' }, [{ id: '', name: 'My own' }, ...TEMPLATES].map(t => choice(t.name, form.template === t.id, () => { startFrom(form, t.id); setUp(); }, `kind-${t.id}`))),
+      ready ? el('div', { role: 'status' }, el('p', { textContent: `Filled in for you: ${ready.criteria.map(([n, w]) => `${n} ${w}%`).join(', ')}, with notes on what to look for.` }),
+        soft('A suggestion, not official rules. Change any of it under “More options”.')) : soft('Pick one to have the scoring filled in for you.')),
+    card('title', wrong, el('h2', {}, el('label', { htmlFor: 'title', textContent: 'What is it called?' })), live('title', v => { form.title = v; }, { value: form.title, placeholder: ready?.title ?? 'Village cake contest' })),
     card('entries', wrong, el('h2', { textContent: 'What is being judged?' }), ...entries, form.entries.length < MAX_ENTRIES && button('Add another', addEntry, { id: 'add' })),
     card('way', wrong, el('h2', { textContent: 'How will they judge?' }), el('div', { className: 'ways' },
       choice('Score each one', !pick, () => change({ way: 'score' }), 'score'), choice('Pick favourites', pick, () => change({ way: 'pick' }), 'pick')),
@@ -107,9 +125,16 @@ function setUpScreen() {
 }
 
 // ── What each judge agrees to ───────────────────────────────────────────────
+const meanings = bands => el('dl', {}, ...bands.map(b => el('div', {}, el('dt', { textContent: b.range }), el('dd', { textContent: b.text }))));
+function guideCards(c) {
+  const { bands, lookFor } = guidance(c);
+  return [bands.length > 0 && el('section', { className: 'card' }, el('h2', { textContent: 'What the scores mean' }), meanings(bands)),
+    lookFor.length > 0 && el('section', { className: 'card' }, el('h2', { textContent: 'What to look for' }), el('ul', {}, lookFor.map(l => el('li', {}, el('b', { textContent: l.name }), `: ${l.text}`))))].filter(Boolean);
+}
 function agree(c) {
   draw(() => [heading(c.title),
     el('section', { className: 'card' }, el('h2', { textContent: 'The rules' }), el('ul', {}, explain(c).map(t => el('li', { textContent: t })))),
+    ...guideCards(c),
     el('section', { className: 'card' }, el('h2', { textContent: `${c.entries.length} entries` }), el('ul', {}, c.entries.map(t => el('li', { textContent: t })))),
     (!joined || organiser) && button('← Change the contest', () => setUp(true)),
     joined && organiser ? bar(el('div', { id: 'who' }, ...whoIsHere(c)))
@@ -120,15 +145,17 @@ function agree(c) {
 // ── One judge's scoresheet ──────────────────────────────────────────────────
 function score(c) {
   const a = { marks: Object.create(null), picks: [], out: [], notes: Object.create(null) }, per = c.scale?.per ?? 1, top = topMark(c) / per;
-  let tried = false;
+  const { bands } = guidance(c);
+  let tried = false, scaleOpen = false;
   const again = fresh => draw(screen, fresh);
   const mark = (e, i, name, n) => {
     const row = a.marks[e] ??= [], label = `${name ? `${name}, ` : ''}${e}`;
-    return el('div', { role: 'group', ariaLabel: label }, name && el('p', { textContent: name }),
+    return el('div', { role: 'group', ariaLabel: label }, name && el('p', { textContent: name }), c.guide?.lookFor?.[i] && soft(c.guide.lookFor[i]),
       per === 1 && top <= 10
-        ? el('div', { className: 'choices' }, Array.from({ length: top + 1 }, (_, v) => choice(String(v), row[i] === String(v), () => { row[i] = String(v); again(); }, `m${n}-${i}-${v}`)))
-        : el('div', { className: 'row' }, el('input', { type: 'text', inputMode: per === 1 ? 'numeric' : 'decimal', autocomplete: 'off', className: 'short', id: `m${n}-${i}`, value: row[i] ?? '', ariaLabel: label, oninput: x => { row[i] = x.target.value; $('lock').textContent = lockText(); } }),
-          el('span', { className: 'soft', textContent: `out of ${pointsText(top)}` })));
+        ? el('div', { className: 'choices' }, Array.from({ length: top + 1 }, (_, v) => choice(String(v), row[i] === String(v), () => { row[i] = String(v); again(); }, `m${n}-${i}-${v}`, meaning(c, v))))
+        : el('div', { className: 'row' }, el('input', { type: 'text', inputMode: per === 1 ? 'numeric' : 'decimal', autocomplete: 'off', className: 'short', id: `m${n}-${i}`, value: row[i] ?? '', ariaLabel: label, oninput: x => { row[i] = x.target.value; $('lock').textContent = lockText(); if (bands.length) $(`says${n}-${i}`).textContent = meaning(c, row[i]); } }),
+          el('span', { className: 'soft', textContent: `out of ${pointsText(top)}` })),
+      bands.length > 0 && el('p', { id: `says${n}-${i}`, className: 'means', role: 'status', textContent: meaning(c, row[i]) }));
   };
   const pick = (e, n) => el('div', { className: 'choices' }, c.picks.map((_, p) => choice(placeName(p), a.picks[p] === e, () => {
     const had = a.picks[p] === e;
@@ -143,6 +170,7 @@ function score(c) {
   function screen() {
     const { problems } = fillSheet(c, a), wrong = tried ? problems : [];
     return [heading(c.title), c.picks && card('picks', wrong, el('p', { textContent: explain(c)[0] })),
+      bands.length > 0 && el('details', { className: 'card', open: scaleOpen, ontoggle: e => { scaleOpen = e.target.open; } }, el('summary', { textContent: 'What the scores mean' }), el('div', {}, meanings(bands))),
       ...c.entries.map((e, n) => {
         const out = a.out.includes(e);
         return card(e, wrong, el('h2', { textContent: e }),

@@ -424,11 +424,11 @@ function tooFewLeft(cid, g) {
   return few.length > 0;
 }
 
-async function organise(cid, entries, rules, { title, share } = { title: 'Pretend village show', share: 'full' }) {
+async function organise(cid, entries, rules, { title, share, guide } = { title: 'Pretend village show', share: 'full' }) {
   const { criteria } = rules;
   const g = contest(cid);
   g.organiser = myKey;
-  g.card = { cid, title, ...(share && { share }), entries, ...rules, judges: [...roster].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) };
+  g.card = { cid, title, ...(share && { share }), ...(guide && { guide }), entries, ...rules, judges: [...roster].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) };
   const keys = g.card.judges.map(j => j.key), problem = N.cardProblem(g.card);
   if (problem) { say('REFUSED', { cid, why: problem }); return; }
   say('starts contest', { cid, trick, ...(SCREENS && { card: g.card }) });

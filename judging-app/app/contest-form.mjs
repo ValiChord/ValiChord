@@ -5,16 +5,47 @@
  *
  * form = { title, entries: [name], way: 'score' | 'pick', places, showScores,
  *          sitOut, tieBreak, notes,
- *          top, per, drop, criteria: [{ name, weight }]     when scoring
- *          pickPoints: [3, 2, 1] }                          when picking
+ *          top, per, drop, criteria: [{ name, weight, look }], guide, bands   when scoring
+ *          pickPoints: [3, 2, 1],                           when picking
+ *          template, kept }                                 see startFrom
+ *
+ * bands: what the scores mean, best first: { text, from } or { text, at }. `at` is a
+ * share of the top score, so untouched ones follow it when the organiser changes it.
  */
-import { ALL_WEIGHTS, MAX_CRITERIA, MAX_NOTE, MAX_TOP, MIN_DROP_JUDGES, SAT_OUT, criteriaOk, picksOk, rulesProblem, topMark, usualPicks } from '../../demo/contest-check.mjs';
-import { MAX_TITLE } from '../contest-notes.mjs';
+import { ALL_WEIGHTS, MAX_CRITERIA, MAX_NOTE, MAX_TOP, MIN_DROP_JUDGES, SAT_OUT, criteriaOk, picksOk, topMark, usualPicks } from '../../demo/contest-check.mjs';
+import { MAX_BANDS, MAX_LOOK_FOR, MAX_MEANING, MAX_TITLE, cardProblem } from '../contest-notes.mjs';
 import { placeName, pointsText } from '../result-words.mjs';
+import { TEMPLATES } from './templates.mjs';
 
 export const MAX_ENTRIES = 30;
 export const newForm = () => ({ title: '', entries: ['', '', ''], way: 'score', places: 3, showScores: false, sitOut: false, tieBreak: false, notes: false,
-  top: 10, per: 1, drop: false, criteria: [], pickPoints: usualPicks(3) });
+  top: 10, per: 1, drop: false, criteria: [], pickPoints: usualPicks(3), guide: false, bands: usualBands(), template: '', kept: {} });
+const usualBands = () => [['Outstanding', 0.9], ['Very good', 0.7], ['Good', 0.5], ['Fair', 0.3], ['Needs work', 0]].map(([text, at]) => ({ text, at }));
+
+/** The bands as they stand, each with the score it starts from. With a small top score, some untouched ones have no room and drop out. */
+export function bandsNow({ bands, top }) {
+  const seen = new Set(bands.filter(b => b.at === undefined).map(b => b.from)); // one the organiser moved wins
+  return bands.flatMap((b, i) => {
+    const from = b.at === undefined ? b.from : b.at && Math.max(1, Math.round(b.at * (top || 0)));
+    if (b.at !== undefined && seen.has(from)) return [];
+    seen.add(from);
+    return [{ i, from, text: b.text }];
+  });
+}
+
+const FILLED = ['way', 'sitOut', 'drop', 'tieBreak', 'notes', 'top', 'per', 'criteria', 'pickPoints', 'guide', 'bands'];
+/**
+ * Fills in the form from a ready-made contest, or '' for the organiser's own.
+ * The name, entries, places and what is shared are left alone. What was there
+ * before is kept, so going back to it loses nothing.
+ */
+export function startFrom(form, id) {
+  if (id === form.template) return;
+  form.kept[form.template] = Object.fromEntries(FILLED.map(k => [k, form[k]]));
+  const t = TEMPLATES.find(x => x.id === id), blank = newForm();
+  Object.assign(form, form.kept[id] ?? { ...Object.fromEntries(FILLED.map(k => [k, blank[k]])),
+    ...(t && { criteria: t.criteria.map(([name, weight, look]) => ({ name, weight, look })), guide: true, tieBreak: true, sitOut: !!t.sitOut, notes: !!t.notes }) }, { template: id });
+}
 
 /** Whole weights that add up to 100, as even as they can be. */
 export const evenWeights = n => Array.from({ length: n }, (_, i) => Math.floor(ALL_WEIGHTS / n) + (i < ALL_WEIGHTS % n ? 1 : 0));
@@ -53,7 +84,7 @@ export function buildContest(form) {
     if (entries.length > 1 && card.picks.length > entries.length) bad('picks', `There are only ${entries.length} entries to pick from.`);
     else if (entries.length > 1 && !picksOk(card.picks, entries)) bad('picks', 'Use whole points from 1 to 100. A lower pick cannot be worth more than a higher one.');
   } else {
-    const { top, per } = form, criteria = form.criteria.map(c => ({ name: tidy(c.name), weight: c.weight }));
+    const { top, per } = form, criteria = form.criteria.map(c => ({ name: tidy(c.name), weight: c.weight })), look = form.criteria.map(c => tidy(c.look)), guide = {};
     if (!Number.isInteger(top) || top < 1 || top * per > MAX_TOP) bad('scale', `The top score must be a whole number from 1 to ${MAX_TOP / per}.`);
     else if (top !== 10 || per !== 1) card.scale = { top: top * per, per };
     if (criteria.length) {
@@ -64,7 +95,20 @@ export function buildContest(form) {
       else if (total !== ALL_WEIGHTS) bad('criteria', `The shares add up to ${pointsText(total)}. They must add up to ${ALL_WEIGHTS}.`);
       else if (!criteriaOk(criteria)) bad('criteria', 'Each share must be a whole number above zero.');
       card.criteria = criteria;
+      if (look.some(t => t.length > MAX_LOOK_FOR)) bad('criteria', `Make “what to look for” shorter: ${MAX_LOOK_FOR} letters at most.`);
+      if (look.some(Boolean)) guide.lookFor = look;
     }
+    if (form.guide) {
+      const bands = bandsNow(form).map(b => ({ from: b.from, text: tidy(b.text) })).sort((a, b) => b.from - a.from), same = bands.find((b, i) => b.from === bands[i + 1]?.from);
+      if (!bands.length) bad('guide', 'Say what at least one score means, or untick it.');
+      else if (bands.length > MAX_BANDS) bad('guide', `${MAX_BANDS} meanings at most.`);
+      else if (bands.some(b => !b.text)) bad('guide', 'Give every score a meaning, or remove it.');
+      else if (bands.some(b => b.text.length > MAX_MEANING)) bad('guide', `Make each meaning shorter: ${MAX_MEANING} letters at most.`);
+      else if (Number.isInteger(top) && bands.some(b => !Number.isInteger(b.from) || b.from > top)) bad('guide', `Each meaning must start at a whole number from 0 to ${top}.`);
+      else if (same) bad('guide', `Two meanings start at ${same.from}.`);
+      guide.bands = bands;
+    }
+    if (Object.keys(guide).length) card.guide = guide;
     if (form.drop && !no.drop) card.drop = true;
   }
   if (form.sitOut && !no.sitOut) {
@@ -77,13 +121,33 @@ export function buildContest(form) {
   if (form.showScores) card.share = 'full';
   if (!problems.length) {
     // The number of judges is not known yet; the phones check that when everyone has joined.
-    const problem = rulesProblem({ ...card, judges: Array(MIN_DROP_JUDGES) });
+    const problem = cardProblem({ ...card, judges: Array.from({ length: MIN_DROP_JUDGES }, (_, i) => ({ name: `j${i}`, key: `k${i}` })) });
     if (problem) bad('more', `Something does not fit together: ${problem}.`);
   }
   return { card: problems.length ? null : card, problems };
 }
 
-/** The rules in plain sentences. Every judge reads these before agreeing, so nothing on the card may go unsaid. */
+/** The guidance in words: { bands: [{ range: '7 to 8', text }], lookFor: [{ name, text }] }. Shown beside the rules, and again while scoring. */
+export function guidance({ guide = {}, criteria, ...card }) {
+  const per = card.scale?.per ?? 1, top = topMark(card) / per, bands = guide.bands ?? [];
+  return {
+    bands: bands.map(({ from, text }, i) => { const to = i ? bands[i - 1].from - 1 / per : top; return { range: from === to ? pointsText(from) : `${pointsText(from)} to ${pointsText(to)}`, text }; }),
+    lookFor: (guide.lookFor ?? []).flatMap((text, i) => (text ? [{ name: criteria[i].name, text }] : [])),
+  };
+}
+/** What this typed score means, or '' if it is not a score or nothing is said about it. */
+export function meaning(card, typed) {
+  const n = readMark(card, typed);
+  return n === null ? '' : card.guide?.bands?.find(b => n >= b.from * (card.scale?.per ?? 1))?.text ?? '';
+}
+/** A typed score as the whole number kept inside, or null. */
+function readMark(card, t) {
+  const per = card.scale?.per ?? 1, s = String(t ?? '').trim().replace(',', '.');
+  const n = /^\d+(\.\d+)?$/.test(s) ? Number(s) * per : NaN, whole = Math.round(n);
+  return Math.abs(n - whole) < 1e-9 && whole <= topMark(card) ? whole : null;
+}
+
+/** The rules in plain sentences. Every judge reads these, and the guidance above, before agreeing, so nothing on the card may go unsaid. */
 export function explain(card) {
   const says = [], per = card.scale?.per ?? 1, top = pointsText(topMark(card) / per);
   if (card.picks) says.push(card.picks.length === 1 ? `Pick your favourite. It earns ${card.picks[0]} point${card.picks[0] === 1 ? '' : 's'}.`
@@ -107,17 +171,12 @@ export function explain(card) {
  * Marks are what the judge typed; inside they are whole numbers.
  */
 export function fillSheet(card, { marks = {}, picks = [], out = [], notes = {} }) {
-  const problems = [], scores = Object.create(null), per = card.scale?.per ?? 1, top = topMark(card), sat = card.sitOut ? out : [];
-  const read = t => {
-    const s = String(t ?? '').trim().replace(',', '.');
-    const n = /^\d+(\.\d+)?$/.test(s) ? Number(s) * per : NaN, whole = Math.round(n);
-    return Math.abs(n - whole) < 1e-9 && whole <= top ? whole : null;
-  };
+  const problems = [], scores = Object.create(null), sat = card.sitOut ? out : [];
   for (const e of card.entries) {
     if (sat.includes(e)) scores[e] = SAT_OUT;
     else if (card.picks) scores[e] = picks.includes(e) ? card.picks[picks.indexOf(e)] ?? 0 : 0;
     else {
-      const got = (card.criteria ?? [0]).map((_, i) => read(own(marks, e)?.[i])), missing = got.findIndex(v => v === null);
+      const got = (card.criteria ?? [0]).map((_, i) => readMark(card, own(marks, e)?.[i])), missing = got.findIndex(v => v === null);
       if (missing >= 0) {
         const typed = String(own(marks, e)?.[missing] ?? '').trim(), what = `${e}${card.criteria ? `, ${card.criteria[missing].name}` : ''}`;
         problems.push({ at: e, text: typed ? `${what}: “${typed}” is not a score you can give.` : `${what} has no score yet.` });
