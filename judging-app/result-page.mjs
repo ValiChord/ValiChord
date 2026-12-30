@@ -7,7 +7,8 @@
  */
 import { SAT_OUT } from '../demo/contest-check.mjs';
 import { qr } from './qr.mjs';
-import { fromLink, readShared, toLink, toQrLink } from './share-link.mjs';
+import { scan } from './scan.mjs';
+import { fromLink, readShared, resultIn, toLink, toQrLink } from './share-link.mjs';
 import { panel, placeName, pointsText, tieNote } from './result-words.mjs';
 
 const $ = id => document.getElementById(id);
@@ -46,8 +47,9 @@ async function show() {
   const box = $('result'), certs = $('certificates');
   box.replaceChildren(); certs.replaceChildren();
   $('tools').hidden = true;
+  link = '';
   if (!shared) {
-    box.append(el('h1', { textContent: 'Judging result' }), el('p', { textContent: location.hash ? 'This link is damaged or incomplete. Ask for it again, or open the saved file below.' : 'Open a result from its link or QR code, or choose a saved file below.' }));
+    box.append(el('h1', { textContent: 'Judging result' }), el('p', { textContent: location.hash ? 'This link is damaged or incomplete. Ask for it again, or open the saved file below.' : 'Scan a result’s code, open its link, or choose a saved file below.' }));
     $('openFile').open = true;
     return;
   }
@@ -125,7 +127,11 @@ $('file').onchange = async e => {
   const f = e.target.files[0];
   if (!f) return;
   try { shared = f.size < 1000000 ? JSON.parse(await f.text()) : {}; } catch { shared = {}; }
-  await start();
+  await opened();
+};
+$('scan').onclick = async () => {
+  const got = await scan('Point the camera at the code on the result', resultIn);
+  if (got) { shared = got; await opened(); }
 };
 
 async function start() {
@@ -134,6 +140,12 @@ async function start() {
   $('colour').value = look.colour ?? '#2467ab';
   $('date').value = look.date ?? '';
   $('message').value = look.message ?? '';
+}
+/** The result now shown did not come from the address, so put the two in step. */
+async function opened() {
+  await start();
+  history.replaceState(null, '', link || PAGE);
+  scrollTo(0, 0);
 }
 async function open() { view = null; shared = await fromLink(location.href); await start(); }
 window.addEventListener('hashchange', open);

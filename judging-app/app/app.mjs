@@ -7,8 +7,9 @@
  */
 import { MAX_CRITERIA, MAX_NOTE, SAT_OUT, topMark, usualPicks } from '../../demo/contest-check.mjs';
 import { placeName, pointsText, tieNote } from '../result-words.mjs';
-import { MAX_NAME, nameProblem, readCode, tidyName } from '../joining.mjs';
+import { MAX_NAME, joinCodeIn, nameProblem, readCode, tidyName } from '../joining.mjs';
 import { qr } from '../qr.mjs';
+import { scan } from '../scan.mjs';
 import { fromLink, readShared } from '../share-link.mjs';
 import { goesOnWithout, holds, newView, notYet, status, step, winners } from './contest-view.mjs';
 import { MAX_BANDS, MAX_LOOK_FOR, MAX_MEANING } from '../contest-notes.mjs';
@@ -39,6 +40,8 @@ function draw(make, fresh) {
   if (fresh) { scrollTo(0, 0); root.querySelector('h1').focus({ preventScroll: true }); } else { $(id)?.focus(); scrollTo(0, y); }
 }
 const heading = text => el('h1', { textContent: text, tabIndex: -1 });
+/** The checker is carried inside the app, so it needs no website and cannot come from a cheat. */
+const checkAnother = () => el('p', {}, el('a', { href: '../result.html', target: '_blank', rel: 'noopener', textContent: 'Check somebody’s result' }));
 const bar = (...kids) => el('div', { className: 'bar' }, el('div', {}, ...kids));
 const goToProblem = () => root.querySelector('.wrong')?.scrollIntoView({ block: 'center' });
 
@@ -119,6 +122,7 @@ function setUpScreen() {
           tick('notes', 'Judges can write comments', 'One for each entry.'),
           tick('showScores', 'Show every score in the shared result', 'With the judges’ names. Otherwise only the points are shown.')))),
       ...hidden.map(p => el('p', { className: 'wrongText', textContent: p.text }))),
+    checkAnother(),
     bar(button('See what the judges see', () => {
       const made = buildContest(form);
       showProblems = true;
@@ -258,22 +262,33 @@ const entry = { name: '', code: '' };
 let byText = false;
 function joinScreen() {
   entry.name ||= view.name ?? '';
-  const go = scan => {
-    const name = tidyName(entry.name), why = nameProblem(name) ?? (!scan && !readCode(entry.code) ? 'That is not a judging code. Check you have all of it.' : null);
+  const go = pretend => {
+    const name = tidyName(entry.name), why = nameProblem(name) ?? (!pretend && !readCode(entry.code) ? 'That is not a judging code. Check you have all of it.' : null);
     $('trouble').textContent = why ?? '';
     if (why) $(nameProblem(name) ? 'name' : 'code').focus();
-    else tellPhone({ join: { name, ...(scan ? { scan: true } : { code: entry.code }) } });
+    else tellPhone({ join: { name, ...(pretend ? { scan: true } : { code: entry.code }) } });
+  };
+  const camera = async () => {
+    const why = nameProblem(tidyName(entry.name));
+    $('trouble').textContent = why ?? '';
+    if (why) { $('name').focus(); return; }
+    const code = await scan('Point the camera at the organiser’s screen', joinCodeIn);
+    if (!code || at !== 'join') return;
+    entry.code = $('code').value = code;
+    go(false);
   };
   return [heading('Join a contest'),
     el('section', { className: 'card' }, el('h2', {}, el('label', { htmlFor: 'name', textContent: 'Your name' })),
       el('input', { type: 'text', id: 'name', maxLength: MAX_NAME, autocomplete: 'name', value: entry.name, oninput: e => { entry.name = e.target.value; } }),
       soft('The other judges will see it. It may also be on the result.')),
+    el('section', { className: 'card' }, el('h2', { textContent: 'Practising on one computer?' }), button('Pretend to scan', () => go(true), { id: 'scan' }), soft('Joins without a camera.')),
     el('section', { className: 'card' }, el('details', { open: byText, ontoggle: e => { byText = e.target.open; } }, el('summary', { textContent: 'Cannot scan?' }),
       el('div', {}, el('label', { htmlFor: 'code', textContent: 'Paste the code the organiser sent you' }),
         el('textarea', { id: 'code', rows: 4, value: entry.code, autocomplete: 'off', spellcheck: false, oninput: e => { entry.code = e.target.value; } }),
         button('Join with this code', () => go(false), { id: 'paste' })))),
+    checkAnother(),
     bar(el('p', { id: 'trouble', role: 'alert', className: 'wrongText', textContent: view.joinProblem ?? '' }),
-      button('Scan the organiser’s code', () => go(true), { className: 'main', id: 'scan' }), soft('Practice only: this pretends to be the camera.'))];
+      button('Scan the organiser’s code', camera, { className: 'main', id: 'camera' }))];
 }
 
 /** Choices that need a second tap, under a lid that stays as it was. Drawn again as notes arrive. */
@@ -317,7 +332,7 @@ function place() {
     }
   } else if (want === 'join') {
     if (fresh) draw(joinScreen, true);
-    else { $('trouble').textContent = view.joinProblem ?? ''; $('scan').disabled = $('paste').disabled = false; }
+    else { $('trouble').textContent = view.joinProblem ?? ''; $('scan').disabled = $('paste').disabled = $('camera').disabled = false; }
   } else if (want === 'status') draw(howItGoes, fresh);
   else if (fresh || (agreeing && offered !== view.card)) agree(view.card);
   else if ($('news')) $('news').textContent = goesOnWithout(view.card);

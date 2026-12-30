@@ -18,6 +18,11 @@ export function readCode(text) {
   const [, secret, organiser] = CODE.exec(String(text ?? '').trim()) ?? [];
   return secret ? { secret, organiser } : null;
 }
+/** For the scanner: the joining code in this text, or why there is none. */
+export function joinCodeIn(text) {
+  if (readCode(text)) return { value: String(text).trim() };
+  return { no: /#[rn]=/.test(text) ? 'That is the code of a result, not one for joining.' : 'That is not a code for joining a contest.' };
+}
 export const newSecret = () => [...globalThis.crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 export const tidyName = s => String(s ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();

@@ -178,7 +178,8 @@ def judging_status(cid):
 # of the link after "#", which browsers do not send, so this server never sees it.
 # The address is short because every character makes the QR code denser.
 _RESULT_DIR = os.path.join(_HERE, '..', 'judging-app')
-_RESULT_MODULES = {'result-page.mjs', 'result-words.mjs', 'share-link.mjs', 'signed-result.mjs', 'qr.mjs', 'offline.mjs'}
+_RESULT_MODULES = {'result-page.mjs', 'result-words.mjs', 'share-link.mjs', 'signed-result.mjs', 'qr.mjs', 'scan.mjs', 'jsqr.mjs',
+                   'offline.mjs'}
 
 
 @app.route('/r/')

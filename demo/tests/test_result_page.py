@@ -22,7 +22,7 @@ def _files():
         if path in seen:
             continue
         seen.add(path)
-        found = re.findall(r"""(?:from|src=|import|register\()\s*['"](\.[^'"]+\.mjs)['"]""", _read(path))
+        found = re.findall(r"""(?:from|src=|import|import\(|register\()\s*['"](\.[^'"]+\.mjs)['"]""", _read(path))
         todo += [os.path.normpath(os.path.join(os.path.dirname(path), f)).replace(os.sep, "/") for f in found]
     return seen
 
