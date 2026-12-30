@@ -10,8 +10,8 @@ import { MIN_DROP_JUDGES } from '../../demo/contest-check.mjs';
 const listed = xs => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 const HOLDS = ['Reproduced', 'PartiallyReproduced'];
 
-/** stage: joining, ready, scoring, locked, opening, checking, result, stopped */
-export const newView = organiser => ({ organiser, stage: 'joining', joined: [], ...noContest() });
+/** stage: new (a judge who has not joined), joining, ready, scoring, locked, opening, checking, result, stopped */
+export const newView = organiser => ({ organiser, stage: organiser ? 'joining' : 'new', name: null, joinProblem: null, takenOff: false, code: null, joined: [], ...noContest() });
 const noContest = () => ({ cid: null, card: null, locks: [], said: null, quick: null, late: [], signed: null, link: null, record: null,
   caught: null, stopped: null, silent: null, offer: null, tapped: null, decided: null, finishing: false, sheetProblem: null, tooSlow: false, leftOut: false });
 
@@ -25,9 +25,12 @@ export function step(v, e) {
   // Any step forward means the phone is no longer waiting for the same thing.
   if (['locks', 'locked', 'announces', 'checks', 'quick result', 'quick result changed', 'smaller round', 'has the record', 'every sheet arrived', 'finishing'].includes(e.ev)) v.silent = null;
   switch (e.ev) {
-    case 'QR': v.stage = 'ready'; break;
-    case 'joined': v.stage = 'ready'; break;
-    case 'sees judge': v.joined.push(e.name); break;
+    case 'QR': v.stage = 'ready'; v.code = e.code; break;
+    case 'judges': v.joined = e.names; break;
+    case 'joining': v.name = e.name; v.joinProblem = null; v.stage = 'joining'; break;
+    case 'join refused': v.joinProblem = e.why; if (!v.cid) v.stage = 'new'; break;
+    case 'joined': v.name = e.name; v.joinProblem = null; v.takenOff = false; if (!v.cid) v.stage = 'ready'; break;
+    case 'taken off': v.takenOff = true; break;
     case 'locks': if (e.cid === v.cid) v.locks = e.names; break;
     case 'sheet taken': v.stage = 'locked'; v.sheetProblem = null; break;
     case 'sheet refused': v.sheetProblem = e.why; break;
@@ -71,7 +74,12 @@ export const winners = v => (v.said?.order ?? [v.said?.winner]).filter(i => v.ca
 /** { kind: '' | 'good' | 'warn' | 'bad', head, lines, buttons: [{ text, press }] } */
 export function status(v) {
   const lines = [], buttons = [], say = (kind, head) => ({ kind, head, lines, buttons });
-  if (v.stage === 'joining') return say('', 'Joining…');
+  if (v.stage === 'joining') { lines.push('This can take a minute.'); return say('', v.organiser ? 'Getting ready…' : 'Joining…'); }
+  if (v.takenOff) {
+    lines.push('The organiser took you off the list of judges.', ...(v.joinProblem ? [v.joinProblem] : []));
+    buttons.push({ text: 'Ask to join again', press: { again: true } });
+    if (!v.cid) return say('warn', 'You are not on the list');
+  }
   if (v.stage === 'ready') { lines.push('Waiting for the organiser to start a contest.'); return say('', 'You have joined'); }
   if (v.caught) { lines.push(`What went wrong: ${v.caught}.`, 'Do not use this result.'); return say('bad', 'Something does not add up'); }
   if (v.stage === 'stopped') { lines.push(v.stopped); return say('bad', 'The contest has stopped'); }

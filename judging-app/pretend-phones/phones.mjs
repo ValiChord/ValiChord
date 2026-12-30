@@ -8,7 +8,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +38,7 @@ export function switchOn(runArg, judges, { screens = false, heard = () => {} } =
       { stdio: ['pipe', 'pipe', fs.openSync(`${d}/err.log`, 'a')], windowsHide: true, env: { ...process.env, SCREENS: screens ? '1' : '' } });
     readline.createInterface({ input: phone.stdout }).on('line', line => {
       const e = JSON.parse(line); seen.push(e);
-      const { at, who, ev, invite, cid, ...x } = e;
+      const { at, who, ev, code, cid, ...x } = e;
       console.log(((at - T0) / 1000).toFixed(1).padStart(6), who.padEnd(10), ev, Object.keys(x).length ? JSON.stringify(x) : '');
       heard(e, i);
     });
@@ -58,16 +57,23 @@ export function switchOn(runArg, judges, { screens = false, heard = () => {} } =
   }
   /** One PC plays every phone, so more than five judges need longer, and join one at a time. */
   const SLOW = judges > 5 ? 3 : 1, AT_ONCE = judges > 5 ? 1 : judges;
+  /** The organiser's phone makes the group and shows its code. */
+  async function openRoom() {
+    await wait(() => count('switched on') === judges + 1, 150000 * SLOW);
+    press(0, { open: 1 });
+    const code = (await wait(() => seen.find(e => e.ev === 'QR'), 150000 * SLOW))?.code;
+    if (!code) console.log('NO CODE');
+    joining = !!code;
+    return code;
+  }
   /** Every judge scans the organiser's code. False if somebody could not join. */
   async function joinAll() {
-    await wait(() => count('switched on') === judges + 1, 150000 * SLOW);
-    press(0, { scan: { seed: `phones-${crypto.randomUUID()}` } });
-    const qr = await wait(() => seen.find(e => e.ev === 'QR'), 150000 * SLOW);
-    for (let i = 1; qr && i <= judges; i++) {
-      press(i, { scan: qr.invite });
+    const code = await openRoom();
+    for (let i = 1; code && i <= judges; i++) {
+      press(i, { join: { code, name: `Judge ${i}` } });
       if (i % AT_ONCE === 0 && i < judges && !await wait(() => count('sees judge') >= i, 200000)) break;
     }
-    const all = !!qr && !!await wait(() => count('sees judge') >= judges, 200000);
+    const all = !!code && !!await wait(() => count('sees judge') >= judges, 200000);
     if (!all) console.log('NOT ALL JOINED');
     joining = false;
     return all;
@@ -76,5 +82,5 @@ export function switchOn(runArg, judges, { screens = false, heard = () => {} } =
     phones.forEach((_, i) => { try { press(i, { off: 1 }); } catch { /* already off */ } });
     setTimeout(() => { introducer.kill(); process.exit(code); }, 2000);
   }
-  return { RUN, SLOW, phones, seen, press, wait, joinAll, end };
+  return { RUN, SLOW, phones, seen, press, wait, openRoom, joinAll, end };
 }

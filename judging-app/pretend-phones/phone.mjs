@@ -11,11 +11,14 @@ import * as K from '../../demo/contest-check.mjs';
 import * as N from '../contest-notes.mjs';
 import * as S from '../signed-result.mjs';
 import * as L from '../share-link.mjs';
+import * as J from '../joining.mjs';
 import { fillSheet } from '../app/contest-form.mjs';
 
 const [role, index, dir, BIN, HAPPS, COURIER] = process.argv.slice(2);
 const i = Number(index), ADMIN = 4600 + i, APP = 4700 + i, ENGINE = `http://127.0.0.1:${3100 + i}`;
-const me = role === 'researcher' ? 'Organiser' : `Judge ${i}`;
+const PHONE = role === 'researcher' ? 'Organiser' : `Judge ${i}`;
+/** The name this judge gives when joining. */
+let me = PHONE;
 /** People take their time over scoring. The other waits are for phones only. */
 const SCREENS = process.env.SCREENS === '1', SCORING_MS = SCREENS ? 12 * 3600000 : 60000;
 const DISCIPLINE = { type: 'Other', content: 'Judging contest' };
@@ -25,7 +28,7 @@ const C = await lib('@holochain/client/lib/index.js');
 const { decode } = await lib('@msgpack/msgpack/dist.esm/index.mjs')
   .catch(() => lib('@msgpack/msgpack/dist.es5+esm/index.mjs'));
 
-const say = (ev, x = {}) => { if (ev === 'goes quiet') gone.add(x.cid); console.log(JSON.stringify({ at: Date.now(), who: me, ev, ...x })); };
+const say = (ev, x = {}) => { if (ev === 'goes quiet') gone.add(x.cid); console.log(JSON.stringify({ at: Date.now(), who: PHONE, ev, ...x })); };
 const nap = ms => new Promise(r => setTimeout(r, ms));
 const keyText = C.encodeHashToBase64, keyBytes = C.decodeHashFromBase64;
 
@@ -46,7 +49,8 @@ const setUpNode = (seed, as, log) => new Promise((ok, no) => run('node', [`${dir
   .on('exit', c => (c ? no(new Error('setup failed')) : ok())));
 
 // ── Waiting, calling, telling ───────────────────────────────────────────────
-let ws, myKey, wake = () => {};
+let ws, myKey, wake = () => {}, isWarm;
+const warm = new Promise(r => { isWarm = r; });
 /** Re-checks `f` whenever a note arrives, and every `step` ms. */
 async function until(f, ms = 60000, step = 100) {
   for (const t = Date.now(); ;) {
@@ -105,10 +109,48 @@ const now = () => Date.now();
 const paced = (g, f) => { let next = 0; return async () => { if (now() < next) return null; const x = await f(); next = now() + 50 * g.card.judges.length; return x; }; };
 
 // ── Joining ─────────────────────────────────────────────────────────────────
-const roster = [];
-async function join({ seed, organiser }) {
+let roster = [], boss = null, online = null, welcome = null, asking = 0;
+function sayRoster() { say('judges', { names: roster.map(j => j.name) }); }
+/** The organiser's phone makes the group and shows its code. */
+async function openRoom() {
+  const secret = J.newSecret();
+  await (online = goOnline(secret));
+  boss = myKey;
+  say('QR', { code: J.makeCode({ secret, organiser: myKey }) });
+}
+/** A judge scanned a code and typed a name. After a refused name, only the name is new. */
+async function join({ code, name }) {
+  const invite = J.readCode(code), clean = J.tidyName(name), t = Date.now();
+  const why = J.nameProblem(clean) ?? (!invite && !boss ? 'That is not a judging code. Scan the one on the organiser’s phone.' : null);
+  if (why) { say('join refused', { why }); return; }
+  me = clean;
+  boss ??= invite.organiser;
+  say('joining', { name: me });
+  await (online ??= goOnline(invite.secret));
+  await askToJoin(t);
+}
+/** Asks until the organiser's phone answers. Asking twice does no harm. */
+async function askToJoin(t = Date.now()) {
+  const turn = ++asking;
+  welcome = null;
+  const got = await until(() => { if (turn === asking && !welcome) nudge([boss], { t: 'hello', name: me }); return turn !== asking || welcome; }, 120000, 2000);
+  if (turn !== asking) return;
+  if (!got) say('join refused', { why: 'The organiser’s phone did not answer. Check it is on, then try again.' });
+  else if (!welcome.ok) say('join refused', { why: String(welcome.why).slice(0, 200) });
+  else say('joined', { name: me, secs: (Date.now() - t) / 1000 });
+}
+/** The organiser takes a name off the list. That phone is told, and may ask again. */
+function takeOff(name) {
+  const j = roster.find(x => x.name === name);
+  if (!j) return;
+  roster = roster.filter(x => x !== j);
+  sayRoster();
+  tell([j.key], { t: 'taken off' });
+}
+async function goOnline(secret) {
+  await warm;
   const t = Date.now();
-  await setUpNode(seed, role, 'setup.log');
+  await setUpNode(`judging-${secret}`, role, 'setup.log');
   run('node', [`${dir}/${role}-node.mjs`], { ADMIN_PORT: ADMIN, APP_PORT: APP, NODE_API_PORT: 3100 + i, ROLE: role }, 'api.log');
   const cfg = JSON.parse(fs.readFileSync(`${dir}/app-config.json`));
   const admin = await C.AdminWebsocket.connect({ url: new URL(`ws://localhost:${ADMIN}`), wsClientOptions: { origin: 'p' }, defaultTimeout: 60000 });
@@ -134,10 +176,6 @@ async function join({ seed, organiser }) {
     say(tooLong ? 'refuses an oversized note' : 'FAULT', tooLong ? {} : { e: 'accepted an oversized note' });
     const anyText = await call('courier', 'sign_result', 'please sign this').then(() => false, () => true);
     say(anyText ? 'refuses to sign other text' : 'FAULT', anyText ? {} : { e: 'signed something that is not a result' });
-    say('QR', { invite: { seed, organiser: myKey } });
-  } else {
-    await tell([organiser], { t: 'hello', name: me });
-    say('joined', { secs: (Date.now() - t) / 1000 });
   }
 }
 
@@ -146,17 +184,22 @@ const contests = new Map(), heardAt = {}, waitingSince = {}, answered = {};
 const gone = new Set();
 /** Is this judge's phone still sending notes, or not silent for long enough yet? */
 const alive = cid => N.stillThere(heardAt[cid] ?? {}, waitingSince[cid] ?? Date.now(), Date.now());
-const contest = cid => contests.get(cid) ?? contests.set(cid, N.newContest()).get(cid);
+const contest = cid => contests.get(cid) ?? contests.set(cid, Object.assign(N.newContest(), { organiser: boss })).get(cid);
 /** For the screens: who has handed in their scores. */
 function sayLocks(cid, g) {
   if (SCREENS && g.card) say('locks', { cid, names: g.card.judges.filter(j => g.locks[j.key]).map(j => j.name), of: g.card.judges.length });
 }
 function heard(from, m) {
   if (m?.t === 'hello') {
-    if (role === 'researcher' && !roster.some(j => j.key === from)) {
-      roster.push({ name: m.name, key: from });
-      say('sees judge', { name: m.name, n: roster.length });
-    }
+    if (role !== 'researcher') return;
+    const was = roster, { judges, answer } = J.hello(roster, from, m, N.MAX_JUDGES);
+    roster = judges;
+    if (roster !== was) { if (roster.length > was.length) say('sees judge', { name: m.name, n: roster.length }); sayRoster(); }
+    nudge([from], answer);
+  } else if (m?.t === 'welcome') {
+    if (from === boss && m.name === me) welcome ??= m;
+  } else if (m?.t === 'taken off') {
+    if (from === boss) say('taken off');
   } else if (typeof m?.cid === 'string') {
     const g = contest(m.cid), isNew = m.t === 'roster' && !g.card;
     N.hear(g, from, m);
@@ -608,7 +651,10 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   const c = JSON.parse(line), fault = e => say('FAULT', { cid: c.cid, e: e.message });
   if (c.trick) trick = c.trick;
   if (c.dies) dies = true;
-  if (c.scan) join(c.scan).catch(fault);
+  if (c.open) openRoom().catch(fault);
+  if (c.join) join(c.join).catch(fault);
+  if (c.again && boss && myKey) askToJoin().catch(fault);
+  if (c.takeOff) takeOff(c.takeOff);
   if (c.finishNow) { finishNow.add(c.cid); wake(); }
   if (c.start) organise(c.cid, c.start, c.rules ?? {}).catch(fault);
   if (c.card) organise(c.cid, c.card.entries, N.rulesOf(c.card), c.card).catch(fault);
@@ -619,5 +665,4 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
 
 run(`${BIN}/holochain.exe`, ['--config-path', `${dir}/cc.yaml`, '--piped'], { RUST_LOG: 'warn', WASM_LOG: 'warn' }, 'conductor.log').stdin.end('phone-passphrase');
 // Get the slow first start out of the way before anyone scans a code.
-await setUpNode(`warm-${Math.random()}`, 'warm', 'warm.log').catch(() => {});
-say('switched on');
+setUpNode(`warm-${Math.random()}`, 'warm', 'warm.log').catch(() => {}).then(() => { say('switched on'); isWarm(); });
